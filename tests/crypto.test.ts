@@ -63,7 +63,7 @@ describe('request signing', () => {
     const ts = String(Date.now());
     const sig = bytesToHex(await ed.signAsync(canonical('POST', '/api/notes', ts, hashBody(body)), k.signKey));
     const mk = (b: Uint8Array, t = ts) => new Request('https://x/api/notes', {
-      method: 'POST', headers: { 'x-hn-pub': k.pubkeyHex, 'x-hn-ts': t, 'x-hn-sig': sig },
+      method: 'POST', headers: { 'x-sk-pub': k.pubkeyHex, 'x-sk-ts': t, 'x-sk-sig': sig },
     });
     expect((await verifyRequest(mk(body), body)).ok).toBe(true);
     const evil = new TextEncoder().encode('{"notes":[1]}');

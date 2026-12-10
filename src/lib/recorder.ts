@@ -24,6 +24,9 @@ export interface AudioTake { blob: Blob; mime: string; duration: number; peaks: 
 export interface AudioSession {
   stop(): Promise<AudioTake>;
   cancel(): void;
+  pause(): void;
+  resume(): void;
+  paused(): boolean;
   /** most recent loudness 0..1, for the live meter */
   level(): number;
   elapsed(): number;
@@ -43,7 +46,9 @@ export async function startAudio(): Promise<AudioSession> {
   const buf = new Float32Array(analyser.fftSize);
   const samples: number[] = [];
   let last = 0;
+  let pausedAt = 0, pausedTotal = 0;
   const tick = setInterval(() => {
+    if (pausedAt) { last = 0; return; }
     analyser.getFloatTimeDomainData(buf);
     let sum = 0;
     for (const v of buf) sum += v * v;
@@ -55,13 +60,17 @@ export async function startAudio(): Promise<AudioSession> {
   rec.start(250);
   const cleanup = () => { clearInterval(tick); stream.getTracks().forEach((t) => t.stop()); void ctx.close(); };
 
+  const elapsed = () => ((pausedAt || performance.now()) - started - pausedTotal) / 1000;
   return {
     level: () => last,
-    elapsed: () => (performance.now() - started) / 1000,
+    elapsed,
+    paused: () => !!pausedAt,
+    pause() { if (rec.state === 'recording') { rec.pause(); pausedAt = performance.now(); } },
+    resume() { if (rec.state === 'paused') { rec.resume(); pausedTotal += performance.now() - pausedAt; pausedAt = 0; } },
     cancel() { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); cleanup(); },
     stop() {
       return new Promise((resolve) => {
-        const duration = (performance.now() - started) / 1000;
+        const duration = elapsed();
         rec.onstop = () => {
           cleanup();
           const type = rec.mimeType || mime || 'audio/webm';

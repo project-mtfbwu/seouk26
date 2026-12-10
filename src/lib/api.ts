@@ -17,7 +17,7 @@ async function signed(keys: Keys, method: string, path: string, body?: Uint8Arra
   const res = await fetch(path, {
     method,
     body: body as BodyInit | undefined,
-    headers: { 'x-hn-pub': keys.pubkeyHex, 'x-hn-ts': ts, 'x-hn-sig': sig, ...(body && !(body instanceof Blob) ? { 'content-type': 'application/json' } : {}) },
+    headers: { 'x-sk-pub': keys.pubkeyHex, 'x-sk-ts': ts, 'x-sk-sig': sig, ...(body && !(body instanceof Blob) ? { 'content-type': 'application/json' } : {}) },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText })) as { error?: string };

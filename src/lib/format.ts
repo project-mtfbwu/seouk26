@@ -29,3 +29,15 @@ export function snippet(n: { title: string; body: string }) {
   const lines = n.body.split('\n').map((l) => l.trim()).filter(Boolean);
   return (n.title.trim() ? lines : lines.slice(1)).join(' ').slice(0, 120);
 }
+
+/** X-style relative time: "now", "5m", "3h", then "Dec 3", then "Dec 3, 2025". */
+export function ago(t: number) {
+  const s = (Date.now() - t) / 1000;
+  if (s < 45) return 'now';
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  if (s < 86400) return `${Math.round(s / 3600)}h`;
+  const d = new Date(t);
+  return d.getFullYear() === new Date().getFullYear()
+    ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}

@@ -3,7 +3,7 @@
  *
  *   phrase (BIP-39, 12 or 24 words)
  *     └─ seed = PBKDF2-HMAC-SHA512(phrase, "mnemonic", 2048)        [BIP-39]
- *          └─ HKDF-SHA256(seed, salt = "hushnote/v1", info = …)      [RFC 5869]
+ *          └─ HKDF-SHA256(seed, salt = "seouk26/v1", info = …)      [RFC 5869]
  *               ├─ "sign"  → Ed25519 private key; public key = account id   [RFC 8032]
  *               ├─ "notes" → XChaCha20-Poly1305 key for note payloads
  *               └─ "media" → XChaCha20-Poly1305 key for voice/video chunks
@@ -17,7 +17,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import * as ed from '@noble/ed25519';
 
-const SALT = utf8ToBytes('hushnote/v1');
+const SALT = utf8ToBytes('seouk26/v1');
 
 export interface Keys {
   pubkeyHex: string;

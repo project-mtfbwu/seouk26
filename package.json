@@ -1,5 +1,5 @@
 {
-  "name": "hushnote",
+  "name": "seouk26",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,21 +8,22 @@
     "tokens": "node scripts/build-tokens.mjs",
     "dev": "npm run tokens && vite",
     "dev:api": "wrangler dev --port 8787",
-    "build": "npm run tokens && tsc -b && vite build",
+    "build": "npm run tokens && tsc -b && vite build && node scripts/build-sw.mjs",
     "preview": "npm run build && wrangler dev",
-    "db:local": "wrangler d1 migrations apply hushnote --local",
-    "deploy": "npm run build && wrangler d1 migrations apply hushnote --remote && wrangler deploy",
+    "db:local": "wrangler d1 migrations apply seouk26 --local",
+    "deploy": "npm run build && wrangler d1 migrations apply seouk26 --remote && wrangler deploy",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e.cjs"
+    "test:e2e": "node tests/e2e.cjs",
+    "icons": "node scripts/make-icons.cjs"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
     "@noble/ed25519": "^3.3.0",
     "@noble/hashes": "^2.5.0",
     "@scure/bip39": "^2.5.0",
-    "@vscode/codicons": "^0.0.46-24",
     "hono": "^5.0.1",
     "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

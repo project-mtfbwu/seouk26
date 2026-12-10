@@ -1,30 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
+import { Camera, ChevronLeft, ChevronUp, Lock, Mic, Pause, SendHorizontal, Trash2 } from 'lucide-react';
 import { AUDIO_MAX_SECONDS, fmtTime, startAudio, type AudioSession, type AudioTake } from '../lib/recorder';
-import { Icon } from './Icon';
+import { toast } from '../lib/ui';
 
-const CANCEL_DX = -90;  // slide left this far to discard
-const LOCK_DY = -70;    // slide up this far to go hands-free
-const MIN_SECONDS = 0.6;
+const CANCEL_DX = -110; // slide left this far to discard (WhatsApp ≈ a third of the bar)
+const LOCK_DY = -80;    // slide up this far to lock
+const MIN_SECONDS = 0.7;
 
-type Mode = 'idle' | 'starting' | 'holding' | 'locked';
+type Mode = 'idle' | 'starting' | 'holding' | 'locked' | 'binning';
 
 /**
- * Chat-style composer. Hold the mic to record, release to send; slide left
- * to cancel; slide up to lock and keep recording hands-free. Keyboard users
- * press Enter/Space on the mic to start a locked recording.
+ * WhatsApp's composer, interaction for interaction:
+ *  - the round button is a mic when the field is empty and morphs to send when you type
+ *  - hold the mic: it grows and follows your thumb; release to send
+ *  - slide left: "‹ Slide to cancel" shimmers and follows; past the threshold the mic drops into a bin
+ *  - slide up: the lock pill collapses; you are hands-free with delete / pause / send
+ *  - keyboard: Enter or Space on the mic starts a locked recording
  */
-export function Composer({ onText, onVoice, onVideo, placeholder = 'Write something…' }: {
+export function Composer({ onText, onVoice, onVideo, placeholder = 'Message', initialText = '' }: {
   onText?: (text: string) => void;
   onVoice: (take: AudioTake) => void | Promise<void>;
   onVideo: () => void;
   placeholder?: string;
+  initialText?: string;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [mode, setMode] = useState<Mode>('idle');
   const [drag, setDrag] = useState({ dx: 0, dy: 0 });
   const [elapsed, setElapsed] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
-  const [hint, setHint] = useState('');
+  const [paused, setPaused] = useState(false);
   const session = useRef<AudioSession | null>(null);
   const origin = useRef({ x: 0, y: 0 });
   const modeRef = useRef<Mode>('idle');
@@ -36,40 +41,49 @@ export function Composer({ onText, onVoice, onVideo, placeholder = 'Write someth
       const s = session.current; if (!s) return;
       const e = s.elapsed();
       setElapsed(e);
-      setLevels((l) => [...l.slice(-39), s.level()]);
+      if (!s.paused()) setLevels((l) => [...l.slice(-59), s.level()]);
       if (e >= AUDIO_MAX_SECONDS) void finish();
-    }, 80);
+    }, 70);
     return () => clearInterval(id);
   }, [mode]);
-
   useEffect(() => () => session.current?.cancel(), []);
 
   async function begin(locked: boolean) {
-    setHint(''); setLevels([]); setElapsed(0); setM('starting');
+    setLevels([]); setElapsed(0); setPaused(false); setM('starting');
     try {
       const s = await startAudio();
       if (modeRef.current !== 'starting') { s.cancel(); return; } // released before the mic opened
       session.current = s;
       setM(locked ? 'locked' : 'holding');
-      navigator.vibrate?.(15);
+      navigator.vibrate?.(20);
     } catch (e) {
       setM('idle');
-      setHint(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'No microphone available.');
+      toast(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Allow microphone access to record voice notes' : 'No microphone found');
     }
   }
 
-  function cancel() {
+  function discard() {
     session.current?.cancel(); session.current = null;
-    setM('idle'); setDrag({ dx: 0, dy: 0 });
+    setDrag({ dx: 0, dy: 0 });
+    setM('binning');               // the mic-into-the-bin animation
+    navigator.vibrate?.([10, 40, 10]);
+    setTimeout(() => modeRef.current === 'binning' && setM('idle'), 950);
   }
 
   async function finish() {
-    const s = session.current; if (!s) return cancel();
+    const s = session.current; if (!s) { setM('idle'); return; }
     session.current = null;
-    if (s.elapsed() < MIN_SECONDS) { s.cancel(); setM('idle'); setHint('Hold to record, release to send'); return; }
-    setM('idle'); setDrag({ dx: 0, dy: 0 });
+    setDrag({ dx: 0, dy: 0 });
+    if (s.elapsed() < MIN_SECONDS) { s.cancel(); setM('idle'); toast('Hold to record, release to send'); return; }
+    setM('idle');
     const take = await s.stop();
     await onVoice(take);
+  }
+
+  function togglePause() {
+    const s = session.current; if (!s) return;
+    if (s.paused()) s.resume(); else s.pause();
+    setPaused(s.paused());
   }
 
   const onDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -82,71 +96,97 @@ export function Composer({ onText, onVoice, onVideo, placeholder = 'Write someth
   const onMove = (e: React.PointerEvent) => {
     const m = modeRef.current;
     if (m !== 'holding' && m !== 'starting') return;
-    const dx = Math.min(0, e.clientX - origin.current.x), dy = Math.min(0, e.clientY - origin.current.y);
-    setDrag({ dx, dy });
-    if (dx < CANCEL_DX) { cancel(); setHint('Recording discarded'); }
-    else if (dy < LOCK_DY && m === 'holding') { setM('locked'); setDrag({ dx: 0, dy: 0 }); navigator.vibrate?.(10); }
+    const dx = Math.min(0, e.clientX - origin.current.x);
+    const dy = Math.min(0, e.clientY - origin.current.y);
+    // Like WhatsApp, the gesture commits to one axis.
+    const axis = Math.abs(dx) > Math.abs(dy) ? { dx, dy: 0 } : { dx: 0, dy };
+    setDrag(axis);
+    if (axis.dx < CANCEL_DX) discard();
+    else if (axis.dy < LOCK_DY && m === 'holding') { setM('locked'); setDrag({ dx: 0, dy: 0 }); navigator.vibrate?.(15); }
   };
   const onUp = () => {
     const m = modeRef.current;
-    if (m === 'starting') { setM('idle'); setHint('Hold to record, release to send'); return; }
+    if (m === 'starting') { setM('idle'); toast('Hold to record, release to send'); return; }
     if (m === 'holding') void finish();
   };
 
   const sendText = () => { const t = text.trim(); if (t && onText) { onText(t); setText(''); } };
-  const recording = mode === 'holding' || mode === 'locked';
+  const hasText = !!onText && !!text.trim();
+  const live = mode === 'holding' || mode === 'starting';
+  const lockProgress = Math.min(1, -drag.dy / -LOCK_DY);
+  const cancelProgress = Math.min(1, -drag.dx / -CANCEL_DX);
+
+  if (mode === 'locked') {
+    return (
+      <div className="composer locked" role="group" aria-label="Recording voice note">
+        <div className="lk-top">
+          <span className={`lk-time ${paused ? '' : 'rec'}`}>{fmtTime(elapsed)}</span>
+          <div className="lk-wave" aria-hidden>
+            {levels.map((l, i) => <span key={i} style={{ height: `${Math.max(10, l * 100)}%` }} />)}
+          </div>
+        </div>
+        <div className="lk-actions">
+          <button className="lk-btn" onClick={discard} aria-label="Delete recording"><Trash2 /></button>
+          <button className={`lk-btn ${paused ? 'resume' : 'pause'}`} onClick={togglePause} aria-label={paused ? 'Resume recording' : 'Pause recording'}>
+            {paused ? <Mic /> : <Pause fill="currentColor" />}
+          </button>
+          <button className="round-btn" onClick={() => void finish()} aria-label="Send voice note"><SendHorizontal /></button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`composer mode-${mode}`}>
-      {recording ? (
-        <div className="rec-bar" role="status" aria-live="polite">
-          {mode === 'locked'
-            ? <button className="icon-btn danger" onClick={cancel} aria-label="Discard recording"><Icon name="trash" /></button>
-            : <span className="rec-dot" />}
-          <span className="mono rec-time">{fmtTime(elapsed)}</span>
-          <div className="rec-meter" aria-hidden>
-            {levels.map((l, i) => <span key={i} style={{ height: `${Math.max(8, l * 100)}%` }} />)}
+      <div className="pill-field">
+        {mode === 'binning' ? (
+          <div className="bin-anim" aria-hidden>
+            <span className="bin-mic"><Mic /></span>
+            <span className="bin"><span className="bin-lid" /><Trash2 /></span>
           </div>
-          {mode === 'holding' && (
-            <span className="rec-slide" style={{ transform: `translateX(${drag.dx * 0.6}px)`, opacity: 1 + drag.dx / 120 }}>
-              <Icon name="chevron-left" /> slide to cancel
+        ) : live ? (
+          <div className="hold-row" role="status" aria-live="polite">
+            <span className="hold-mic"><Mic /></span>
+            <span className="hold-time">{fmtTime(elapsed)}</span>
+            <span className="slide-cancel" style={{ transform: `translateX(${drag.dx * 0.8}px)`, opacity: 1 - cancelProgress * 0.7 }}>
+              <ChevronLeft /> Slide to cancel
             </span>
-          )}
-        </div>
-      ) : (
-        <>
-          {onText ? (
-            <textarea className="composer-input" rows={1} value={text} placeholder={placeholder} aria-label="New entry"
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } }} />
-          ) : <span className="composer-hint">{hint || 'Hold the mic to record a voice note'}</span>}
-          <button className="icon-btn" onClick={onVideo} aria-label="Record a video journal" title="Record a video journal">
-            <Icon name="device-camera-video" />
-          </button>
-        </>
-      )}
+          </div>
+        ) : (
+          <>
+            {onText
+              ? <textarea rows={1} value={text} placeholder={placeholder} aria-label="New entry"
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendText(); } }} />
+              : <span className="pill-hint">{placeholder}</span>}
+            <button className="pill-icon" onClick={onVideo} aria-label="Record a video journal" title="Video journal"><Camera /></button>
+          </>
+        )}
+      </div>
 
-      {mode === 'locked' ? (
-        <button className="mic-btn send" onClick={() => void finish()} aria-label="Send voice note"><Icon name="send" /></button>
-      ) : onText && text.trim() && !recording ? (
-        <button className="mic-btn send" onClick={sendText} aria-label="Save entry"><Icon name="send" /></button>
-      ) : (
-        <div className="mic-wrap">
-          {mode === 'holding' && (
-            <div className="lock-hint" style={{ transform: `translateY(${Math.max(drag.dy, LOCK_DY)}px)` }} aria-hidden>
-              <Icon name={drag.dy < LOCK_DY / 2 ? 'lock' : 'unlock'} /><Icon name="chevron-up" />
-            </div>
-          )}
-          <button className={`mic-btn ${recording || mode === 'starting' ? 'live' : ''}`}
-            aria-label="Hold to record a voice note" title="Hold to record · slide ← cancel · slide ↑ lock"
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={cancel}
-            onContextMenu={(e) => e.preventDefault()}
-            onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && mode === 'idle') { e.preventDefault(); void begin(true); } }}>
-            <Icon name="mic" />
-          </button>
-        </div>
-      )}
-      {hint && onText && !recording && <div className="composer-toast" role="status">{hint}</div>}
+      <div className="mic-slot">
+        {mode === 'holding' && (
+          <div className="lock-pill" style={{ height: `${96 - lockProgress * 44}px` }} aria-hidden>
+            <Lock className={lockProgress > 0.6 ? 'closing' : ''} />
+            <ChevronUp className="bounce" style={{ opacity: 1 - lockProgress }} />
+          </div>
+        )}
+        <button
+          className={`round-btn morph ${hasText ? 'is-send' : 'is-mic'} ${live ? 'live' : ''}`}
+          style={live ? { transform: `translate(${drag.dx}px, ${drag.dy}px) scale(1.55)` } : undefined}
+          aria-label={hasText ? 'Send' : 'Hold to record a voice note'}
+          title={hasText ? 'Send' : 'Hold to record · slide ← to cancel · slide ↑ to lock'}
+          onClick={hasText ? sendText : undefined}
+          onPointerDown={hasText ? undefined : onDown}
+          onPointerMove={hasText ? undefined : onMove}
+          onPointerUp={hasText ? undefined : onUp}
+          onPointerCancel={hasText ? undefined : () => { if (modeRef.current === 'holding') discard(); }}
+          onContextMenu={(e) => e.preventDefault()}
+          onKeyDown={(e) => { if (!hasText && (e.key === 'Enter' || e.key === ' ') && mode === 'idle') { e.preventDefault(); void begin(true); } }}>
+          <span className="morph-icon mic"><Mic /></span>
+          <span className="morph-icon send"><SendHorizontal /></span>
+        </button>
+      </div>
     </div>
   );
 }

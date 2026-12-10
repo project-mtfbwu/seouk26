@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { addMedia, destroy, removeMedia, save } from '../lib/store';
+import type { Attachment, Note } from '../lib/types';
+import { newId } from '../lib/types';
+import { dayLabel, timeLabel } from '../lib/format';
+import { back } from '../lib/router';
+import { toast } from '../lib/ui';
+import { Composer } from './Composer';
+import { Header } from './Header';
+import { VoiceNote } from './VoiceNote';
+import { VideoMedia } from './VideoMedia';
+
+export const MOODS = ['😄', '🙂', '😐', '😕', '😢'];
+const TITLE = { note: 'Note', task: 'Reminders', journal: 'Entry' } as const;
+
+/**
+ * Detail screen. Notes follow Apple Notes / Bear (full-bleed title and body,
+ * no chrome); task lists follow Apple Reminders (round checkboxes, inline
+ * "New Reminder" row, completed items tucked away); journal entries add a mood.
+ */
+export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo: (cb: (a: Attachment) => void) => void }) {
+  const [draft, setDraft] = useState(note);
+  const latest = useRef(note);
+  const pending = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [newTask, setNewTask] = useState('');
+  const [showDone, setShowDone] = useState(false);
+  const [justDone, setJustDone] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState(false);
+  const [tagInput, setTagInput] = useState('');
+
+  // Take changes synced from another device unless we have unsaved typing.
+  useEffect(() => { if (!pending.current && note.updatedAt > latest.current.updatedAt) { setDraft(note); latest.current = note; } }, [note]);
+  useEffect(() => () => { clearTimeout(timer.current); if (pending.current) save(latest.current); }, []);
+
+  function update(patch: Partial<Note>, now = false) {
+    const next = { ...latest.current, ...patch };
+    latest.current = next; setDraft(next);
+    clearTimeout(timer.current);
+    pending.current = true;
+    const commit = () => { pending.current = false; latest.current = save(latest.current); };
+    if (now) commit(); else timer.current = setTimeout(commit, 450);
+  }
+  const attach = (a: Attachment) => { update({ attachments: [...latest.current.attachments, a] }, true); toast(a.kind === 'audio' ? 'Voice note added' : 'Video added'); };
+  async function detach(a: Attachment) {
+    if (!confirm(`Delete this ${a.kind === 'audio' ? 'voice note' : 'video'}? This can't be undone.`)) return;
+    update({ attachments: latest.current.attachments.filter((x) => x.blobId !== a.blobId) }, true);
+    await removeMedia(a.blobId);
+  }
+  function toggleTask(id: string) {
+    const t = draft.tasks.find((x) => x.id === id)!;
+    if (!t.done) { // Reminders: the circle fills, then the row slides away a beat later
+      setJustDone((s) => new Set(s).add(id));
+      setTimeout(() => setJustDone((s) => { const n = new Set(s); n.delete(id); return n; }), 900);
+      navigator.vibrate?.(10);
+    }
+    update({ tasks: draft.tasks.map((x) => x.id === id ? { ...x, done: !x.done } : x) }, true);
+  }
+  function trash() {
+    update({ trashed: true }, true);
+    toast('Moved to trash', { label: 'Undo', run: () => save({ ...latest.current, trashed: false }) });
+    back({ name: draft.kind === 'note' ? 'notes' : draft.kind === 'task' ? 'tasks' : 'journal' });
+  }
+
+  const open = draft.tasks.filter((t) => !t.done || justDone.has(t.id));
+  const done = draft.tasks.filter((t) => t.done && !justDone.has(t.id));
+  const fallback = draft.kind === 'note' ? { name: 'notes' as const } : draft.kind === 'task' ? { name: 'tasks' as const } : { name: 'journal' as const };
+
+  return (
+    <section className={`view detail detail-${draft.kind}`}>
+      <Header title={TITLE[draft.kind]} sub={`${dayLabel(draft.createdAt)} · ${timeLabel(draft.createdAt)}`} onBack={() => back(fallback)}
+        right={<>
+          <button className={`icon-btn ${draft.starred ? 'starred' : ''}`} onClick={() => update({ starred: !draft.starred }, true)} aria-label={draft.starred ? 'Unstar' : 'Star'} aria-pressed={draft.starred}>
+            <Star fill={draft.starred ? 'currentColor' : 'none'} />
+          </button>
+          <div className="menu-wrap">
+            <button className="icon-btn" onClick={() => setMenu(!menu)} aria-label="More" aria-expanded={menu}><MoreHorizontal /></button>
+            {menu && (
+              <div className="menu" role="menu" onClick={() => setMenu(false)}>
+                {draft.trashed ? (
+                  <>
+                    <button role="menuitem" onClick={() => update({ trashed: false }, true)}><RotateCcw /> Restore</button>
+                    <button role="menuitem" className="danger" onClick={async () => { if (confirm('Delete forever? Its voice notes and videos are erased too.')) { back(fallback); await destroy(draft.id); toast('Deleted forever'); } }}><Trash2 /> Delete forever</button>
+                  </>
+                ) : <button role="menuitem" className="danger" onClick={trash}><Trash2 /> Move to trash</button>}
+              </div>
+            )}
+          </div>
+        </>} />
+
+      <div className="detail-scroll">
+        {draft.trashed && <div className="notice">This is in the trash. Restore it from the ⋯ menu.</div>}
+        <input className="d-title" value={draft.title} aria-label="Title"
+          placeholder={draft.kind === 'task' ? 'List name' : draft.kind === 'journal' ? 'Title (optional)' : 'Title'}
+          onChange={(e) => update({ title: e.target.value })} />
+
+        {draft.kind === 'journal' && (
+          <div className="moods" role="radiogroup" aria-label="Mood">
+            {MOODS.map((m) => <button key={m} role="radio" aria-checked={draft.mood === m} className={draft.mood === m ? 'on' : ''} onClick={() => update({ mood: draft.mood === m ? undefined : m }, true)}>{m}</button>)}
+          </div>
+        )}
+
+        {draft.kind === 'task' && (
+          <ul className="reminders">
+            {open.map((t) => (
+              <li key={t.id} className={`${t.done ? 'done' : ''} ${justDone.has(t.id) ? 'leaving' : ''}`}>
+                <button className="rm-check" role="checkbox" aria-checked={t.done} aria-label={t.text} onClick={() => toggleTask(t.id)}><Check /></button>
+                <input value={t.text} aria-label="Reminder" onChange={(e) => update({ tasks: draft.tasks.map((x) => x.id === t.id ? { ...x, text: e.target.value } : x) })} />
+                <button className="rm-del" onClick={() => update({ tasks: draft.tasks.filter((x) => x.id !== t.id) }, true)} aria-label="Delete reminder"><X /></button>
+              </li>
+            ))}
+            <li className="rm-new">
+              <span className="rm-plus"><Plus /></span>
+              <input value={newTask} placeholder="New Reminder" aria-label="New reminder" onChange={(e) => setNewTask(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && newTask.trim()) { update({ tasks: [...draft.tasks, { id: newId('t'), text: newTask.trim(), done: false }] }, true); setNewTask(''); } }} />
+            </li>
+            {done.length > 0 && (
+              <li className="rm-toggle"><button onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({done.length})</button></li>
+            )}
+            {showDone && done.map((t) => (
+              <li key={t.id} className="done">
+                <button className="rm-check" role="checkbox" aria-checked aria-label={t.text} onClick={() => toggleTask(t.id)}><Check /></button>
+                <input value={t.text} aria-label="Reminder" readOnly />
+                <button className="rm-del" onClick={() => update({ tasks: draft.tasks.filter((x) => x.id !== t.id) }, true)} aria-label="Delete reminder"><X /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <textarea className="d-body" value={draft.body} aria-label="Body"
+          placeholder={draft.kind === 'task' ? 'Notes' : draft.kind === 'journal' ? 'How was today?' : 'Start writing'}
+          onChange={(e) => update({ body: e.target.value })} />
+
+        {draft.attachments.length > 0 && (
+          <div className="d-media">
+            {draft.attachments.map((a) => (
+              <div key={a.blobId} className="d-media-item">
+                {a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} />}
+                <div className="d-media-meta"><span>{timeLabel(a.createdAt)}</span><button onClick={() => void detach(a)} aria-label="Delete recording"><Trash2 /></button></div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="d-tags">
+          {draft.tags.map((t) => <button key={t} className="tag" onClick={() => update({ tags: draft.tags.filter((x) => x !== t) }, true)} aria-label={`Remove tag ${t}`}>#{t} <X /></button>)}
+          <input value={tagInput} placeholder="Add tag" aria-label="Add tag" onChange={(e) => setTagInput(e.target.value.replace(/\s/g, ''))}
+            onKeyDown={(e) => { if (e.key === 'Enter' && tagInput) { update({ tags: [...new Set([...draft.tags, tagInput.replace(/^#/, '')])] }, true); setTagInput(''); } }} />
+        </div>
+      </div>
+
+      <div className="detail-composer">
+        <Composer placeholder="Hold the mic to add a voice note"
+          onVoice={async (take) => attach(await addMedia(take.blob, { kind: 'audio', mime: take.mime, duration: take.duration, peaks: take.peaks }))}
+          onVideo={() => onRecordVideo(attach)} />
+      </div>
+    </section>
+  );
+}

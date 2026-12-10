@@ -1,153 +1,198 @@
-const { chromium } = require('playwright');
-const URL = process.env.HN_URL || 'http://127.0.0.1:8787/';
+// End-to-end run against `wrangler dev` (default http://127.0.0.1:8787) with Chromium's fake camera + mic.
+// Usage: node tests/e2e.cjs [screenshot-dir]
+const { chromium, devices } = require('playwright');
+const fs = require('fs');
+const URL = process.env.SK_URL || 'http://127.0.0.1:8787/';
 const OUT = process.argv[2] || 'test-results';
-require('fs').mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(OUT, { recursive: true });
 const log = (...a) => console.log('✓', ...a);
+const shot = (p, name) => p.screenshot({ path: `${OUT}/${name}.png` });
+
+async function restore(page, phrase) {
+  await page.goto(URL);
+  await page.getByText('I already have a recovery phrase').click();
+  await page.getByLabel('Recovery phrase').fill(phrase);
+  await page.getByRole('button', { name: 'Open vault' }).click();
+}
 
 (async () => {
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, permissions: ['microphone', 'camera'] });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone', 'camera'] });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
+  // --- wallet-style onboarding: blur, reveal, quiz ---
   await page.goto(URL);
-  await page.screenshot({ path: `${OUT}/01-welcome.png` });
+  await shot(page, '01-welcome');
   await page.getByText('Create a new vault').click();
-  const phrase = (await page.locator('.phrase-grid .word').allTextContents()).join(' ');
-  if (phrase.split(' ').length !== 12) throw new Error('phrase not shown');
-  await page.screenshot({ path: `${OUT}/02-phrase.png` });
-  await page.getByLabel('I have written down my recovery phrase').check();
+  await shot(page, '02-phrase-blurred');
+  await page.getByText('Tap to reveal your phrase').click();
+  const words = await page.$$eval('.phrase li', (lis) => lis.map((li) => li.lastChild.textContent));
+  if (words.length !== 12) throw new Error('phrase not shown');
+  const phrase = words.join(' ');
+  await page.getByRole('button', { name: 'I saved it' }).click();
+  for (const q of await page.locator('.quiz').all()) {
+    const n = Number((await q.locator('span').first().textContent()).replace(/\D/g, ''));
+    await q.getByRole('button', { name: words[n - 1], exact: true }).first().click();
+  }
+  await shot(page, '03-quiz');
   await page.getByRole('button', { name: 'Create vault' }).click();
-  await page.locator('.journal').waitFor();
-  log('vault created, phrase:', phrase.split(' ').slice(0, 2).join(' ') + ' …');
+  await page.locator('.feed').waitFor();
+  log('vault created via reveal + 3-word quiz');
 
-  // text entry
+  // --- journal text entry ---
   await page.getByLabel('New entry').fill('Walked along the river this morning. Felt calm. 🌊');
   await page.keyboard.press('Enter');
-  await page.locator('.bubble-text', { hasText: 'river' }).waitFor();
-  log('text entry saved');
+  await page.locator('.post-text', { hasText: 'river' }).waitFor();
+  log('text entry posted');
 
-  // hold-to-record voice note (2.5 s), release to send
+  // --- WhatsApp voice: hold + release ---
   const mic = page.getByLabel('Hold to record a voice note');
   const box = await mic.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.locator('.rec-bar').waitFor();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy); await page.mouse.down();
+  await page.locator('.hold-row').waitFor();
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: `${OUT}/03-recording.png` });
+  await shot(page, '04-holding');
   await page.waitForTimeout(1300);
   await page.mouse.up();
-  await page.locator('.bubble .voice').first().waitFor();
-  log('voice note recorded (hold + release)');
+  await page.locator('.post .vn').first().waitFor();
+  log('voice note: hold + release sends');
 
-  // slide-to-cancel must not create an entry
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.locator('.rec-bar').waitFor();
-  await page.waitForTimeout(800);
-  await page.mouse.move(box.x - 140, box.y + box.height / 2, { steps: 8 });
+  // slide-left cancel → bin animation, nothing saved
+  await page.mouse.move(cx, cy); await page.mouse.down();
+  await page.locator('.hold-row').waitFor();
+  await page.waitForTimeout(700);
+  await page.mouse.move(cx - 160, cy, { steps: 10 });
+  await page.locator('.bin-anim').waitFor();
+  await page.waitForTimeout(350);
+  await shot(page, '05-bin');
   await page.mouse.up();
-  await page.waitForTimeout(500);
-  if ((await page.locator('.bubble .voice').count()) !== 1) throw new Error('cancel created an entry');
-  log('slide-left cancel discards');
+  await page.waitForTimeout(900);
+  if ((await page.locator('.post .vn').count()) !== 1) throw new Error('cancel created an entry');
+  log('voice note: slide-left cancels with the bin animation');
 
-  // slide-up lock, then tap send
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.locator('.rec-bar').waitFor();
+  // slide-up lock → pause → resume → send
+  await page.mouse.move(cx, cy); await page.mouse.down();
+  await page.locator('.hold-row').waitFor();
   await page.waitForTimeout(400);
-  await page.mouse.move(box.x + box.width / 2, box.y - 100, { steps: 8 });
+  await page.mouse.move(cx, cy - 120, { steps: 10 });
   await page.mouse.up();
   await page.getByLabel('Send voice note').waitFor();
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(800);
+  await page.getByLabel('Pause recording').click();
+  await shot(page, '06-locked-paused');
+  await page.getByLabel('Resume recording').click();
+  await page.waitForTimeout(800);
   await page.getByLabel('Send voice note').click();
-  await page.waitForFunction(() => document.querySelectorAll('.bubble .voice').length === 2);
-  log('slide-up lock + send works');
+  await page.waitForFunction(() => document.querySelectorAll('.post .vn').length === 2);
+  log('voice note: slide-up lock, pause/resume, send');
 
-  // play the first voice note
-  await page.getByLabel('Play voice note').first().click();
-  await page.waitForFunction(() => document.querySelector('.voice[data-playing]'), null, { timeout: 8000 });
-  await page.waitForTimeout(900);
-  await page.screenshot({ path: `${OUT}/04-voice-playing.png` });
-  log('voice note plays');
+  // play → turns "played" (blue), speed pill appears
+  await page.locator('.post').filter({ has: page.locator('.vn') }).first().getByLabel('Play voice note').click();
+  await page.waitForSelector('.vn.playing', { timeout: 8000 });
+  await page.waitForTimeout(700);
+  await shot(page, '07-voice-playing');
+  if (!(await page.locator('.vn.played').count())) throw new Error('played state not set');
+  log('voice note plays; marked played; speed pill shown');
 
-  // video journal
-  await page.getByLabel('Record a video journal').click();
+  // --- Instagram-style camera ---
+  await page.locator('.feed-composer').getByLabel('Record a video journal').click();
   await page.getByLabel('Start recording').click();
   await page.waitForTimeout(2500);
-  await page.screenshot({ path: `${OUT}/05-video-recording.png` });
+  await shot(page, '08-camera-recording');
   await page.getByLabel('Stop recording').click();
-  await page.getByRole('button', { name: /Encrypt & save/ }).click();
-  await page.locator('.bubble .video-card').waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Save to journal' }).click();
+  await page.locator('.post .media').waitFor({ timeout: 15000 });
   log('video journal saved');
 
-  // a note and a task list
-  await page.getByLabel('Notes').first().click();
-  await page.getByTitle('New note (Alt+N)').click();
+  // --- note (Apple Notes) and task list (Reminders) ---
+  await page.goto(URL + '#/notes');
+  await page.locator('.hdr .pill-btn').click();
   await page.getByLabel('Title', { exact: true }).fill('Cloudflare migration plan');
-  await page.getByLabel('Body', { exact: true }).fill('Move sync from Supabase to D1.\nMedia goes to R2 — encrypted client-side first.\n\nCheck Worker body limits for long videos.');
-  await page.getByLabel('Tasks').first().click();
-  await page.getByTitle('New task list').click();
+  await page.getByLabel('Body', { exact: true }).fill('Move sync from Supabase to D1.\nMedia goes to R2, encrypted client-side first.');
+  await page.goto(URL + '#/tasks');
+  await page.locator('.hdr .pill-btn').click();
   await page.getByLabel('Title', { exact: true }).fill('This week');
-  for (const t of ['Set up D1 database', 'Create R2 bucket', 'Deploy Worker']) { await page.getByLabel('New task', { exact: true }).fill(t); await page.keyboard.press('Enter'); }
-  await page.getByRole('checkbox').first().click();
-  log('note + task list created');
+  for (const t of ['Set up D1 database', 'Create R2 bucket', 'Deploy Worker', 'Install the PWA on my phone']) {
+    await page.getByLabel('New reminder', { exact: true }).fill(t); await page.keyboard.press('Enter');
+  }
+  await page.getByRole('checkbox', { name: 'Set up D1 database' }).click();
+  await page.waitForTimeout(300);
+  await shot(page, '09-reminder-checking');
+  await page.waitForTimeout(900);
+  log('note + reminders list created; completed item tucks away');
 
-  // wait for sync
-  await page.waitForFunction(() => /Synced/.test(document.querySelector('.statusbar')?.textContent || '') && !/queued/.test(document.querySelector('.statusbar').textContent), null, { timeout: 20000 });
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${OUT}/06-tasks.png` });
-  await page.getByLabel('Journal (Alt+J)').first().click();
+  await page.waitForFunction(() => /Synced/.test(document.querySelector('.rail-me')?.textContent || '') && !/uploading/.test(document.querySelector('.rail-me').textContent), null, { timeout: 20000 });
+  await page.goto(URL + '#/tasks');
+  await page.waitForTimeout(300);
+  await shot(page, '10-tasks-home');
+  await page.goto(URL + '#/');
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}/07-journal-light.png` });
+  await shot(page, '11-journal-light');
   log('synced');
 
-  // second device: restore from phrase, media must come from R2 and decrypt
-  const ctx2 = await browser.newContext({ viewport: { width: 1360, height: 820 }, colorScheme: 'dark' });
+  // --- PWA: manifest + service worker + offline reload ---
+  const manifest = await (await page.request.get(URL + 'manifest.webmanifest')).json();
+  if (manifest.name !== 'seouk26' || !manifest.icons.some((i) => i.purpose === 'maskable')) throw new Error('manifest');
+  const swOk = await page.evaluate(async () => !!(await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 8000))])));
+  if (!swOk) throw new Error('service worker not active');
+  await page.reload(); await page.locator('.feed').waitFor(); // let the SW control the page
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.locator('.post-text', { hasText: 'river' }).waitFor({ timeout: 10000 });
+  await page.getByLabel('New entry').fill('Written offline ✈️');
+  await page.keyboard.press('Enter');
+  await page.locator('.post-text', { hasText: 'offline' }).waitFor();
+  await page.waitForFunction(() => /Offline/.test(document.querySelector('.rail-me')?.textContent || ''));
+  await ctx.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => /Synced/.test(document.querySelector('.rail-me')?.textContent || ''), null, { timeout: 15000 });
+  log('PWA: manifest ok, service worker active, app reloads offline, offline entry syncs when back online');
+
+  // --- device 2 (dark): restore from phrase; media downloaded from R2 and decrypted ---
+  const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   const p2 = await ctx2.newPage();
   p2.on('pageerror', (e) => errors.push('dev2: ' + e.message));
-  await p2.goto(URL);
-  await p2.getByText('Open a vault with my recovery phrase').click();
-  await p2.getByLabel('Recovery phrase').fill(phrase);
-  await p2.getByRole('button', { name: 'Open vault' }).click();
-  await p2.locator('.bubble-text', { hasText: 'river' }).waitFor({ timeout: 15000 });
-  await p2.waitForFunction(() => document.querySelectorAll('.bubble .voice').length === 2 && document.querySelector('.bubble .video-card'));
-  await p2.getByLabel('Play voice note').first().click();
-  await p2.waitForFunction(() => document.querySelector('.voice[data-playing]'), null, { timeout: 10000 });
+  await restore(p2, phrase);
+  await p2.locator('.post-text', { hasText: 'offline' }).waitFor({ timeout: 15000 });
+  await p2.waitForFunction(() => document.querySelectorAll('.post .vn').length === 2 && document.querySelector('.post .media'));
+  await p2.locator('.post').filter({ has: p2.locator('.vn') }).first().getByLabel('Play voice note').click();
+  await p2.waitForSelector('.vn.playing', { timeout: 10000 });
   await p2.getByLabel('Play video journal').click();
-  await p2.locator('.video-card video').waitFor();
-  await p2.waitForFunction(() => { const v = document.querySelector('.video-card video'); return v && v.currentTime > 0.3; }, null, { timeout: 10000 });
-  log('device 2 restored from phrase; voice + video downloaded from R2 and decrypted');
+  await p2.waitForFunction(() => { const v = document.querySelector('.media video'); return v && v.currentTime > 0.3; }, null, { timeout: 10000 });
   await p2.waitForTimeout(400);
-  await p2.screenshot({ path: `${OUT}/08-journal-dark-device2.png` });
-  await p2.getByLabel('Notes').first().click();
-  await p2.locator('.list-row', { hasText: 'Cloudflare migration plan' }).click();
-  await p2.waitForTimeout(300);
-  await p2.screenshot({ path: `${OUT}/09-note-dark.png` });
-  await p2.keyboard.press('Control+Shift+P');
+  await shot(p2, '12-journal-dark');
+  log('device 2: restored from phrase; voice + video fetched from R2 and decrypted');
+  await p2.keyboard.press('Control+k');
+  await p2.keyboard.type('clou');
   await p2.waitForTimeout(200);
-  await p2.screenshot({ path: `${OUT}/10-palette.png` });
-  await p2.keyboard.press('Escape');
+  await shot(p2, '13-palette');
+  await p2.keyboard.press('Enter');
+  await p2.locator('.detail').waitFor();
+  await shot(p2, '14-note-dark');
+  await p2.goto(URL + '#/settings');
+  await p2.waitForTimeout(400);
+  await shot(p2, '15-settings-dark');
 
-  // mobile
-  const ctx3 = await browser.newContext({ ...require('playwright').devices['iPhone 13'], permissions: ['microphone', 'camera'] });
+  // --- phone ---
+  const ctx3 = await browser.newContext({ ...devices['iPhone 13'], permissions: ['microphone', 'camera'] });
   const p3 = await ctx3.newPage();
-  await p3.goto(URL);
-  await p3.getByText('Open a vault with my recovery phrase').click();
-  await p3.getByLabel('Recovery phrase').fill(phrase);
-  await p3.getByRole('button', { name: 'Open vault' }).click();
-  await p3.locator('.bubble .video-card').waitFor({ timeout: 15000 });
+  await restore(p3, phrase);
+  await p3.locator('.post .media').waitFor({ timeout: 15000 });
   await p3.waitForTimeout(500);
-  await p3.screenshot({ path: `${OUT}/11-mobile-journal.png` });
-  await p3.locator('.bottombar').getByLabel('Tasks').click();
+  await shot(p3, '16-mobile-journal');
+  await p3.locator('.tabbar [aria-label="Tasks"]').click();
   await p3.waitForTimeout(300);
-  await p3.screenshot({ path: `${OUT}/12-mobile-tasks.png` });
-  log('mobile layout ok');
+  await shot(p3, '17-mobile-tasks');
+  await p3.locator('.fab').click();
+  await p3.waitForTimeout(400);
+  await shot(p3, '18-mobile-sheet');
+  log('mobile: tab bar, FAB, bottom sheet');
 
-  const real = errors.filter((e) => !/favicon/.test(e));
+  const real = errors.filter((e) => !/favicon|ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(e));
   if (real.length) { console.log('PAGE ERRORS:\n' + real.join('\n')); process.exitCode = 1; }
   await browser.close();
-  console.log('PHRASE=' + phrase);
-})().catch((e) => { console.error('✗', e.message); process.exit(1); });
+})().catch((e) => { console.error('✗', e.message.split('\n').slice(0, 6).join('\n')); process.exit(1); });

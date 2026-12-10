@@ -1,7 +1,7 @@
 /**
  * Chunked media encryption for voice notes and video journals.
  *
- * Format:  "HNM1" | u32 chunkSize | chunk 0 | chunk 1 | … | chunk n
+ * Format:  "SKM1" | u32 chunkSize | chunk 0 | chunk 1 | … | chunk n
  *          chunk = nonce(24) | XChaCha20-Poly1305(plaintext ≤ chunkSize) (+16 tag)
  *          AAD   = "media:<blobId>:<index>:<isLast 0|1>"
  *
@@ -11,7 +11,7 @@
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
-const MAGIC = utf8ToBytes('HNM1');
+const MAGIC = utf8ToBytes('SKM1');
 export const CHUNK = 1 << 20; // 1 MiB
 const OVERHEAD = 24 + 16;
 
@@ -33,7 +33,7 @@ export function encryptMedia(key: Uint8Array, blobId: string, data: Uint8Array, 
 }
 
 export function decryptMedia(key: Uint8Array, blobId: string, enc: Uint8Array): Uint8Array {
-  for (let i = 0; i < 4; i++) if (enc[i] !== MAGIC[i]) throw new Error('Not a Hushnote media blob');
+  for (let i = 0; i < 4; i++) if (enc[i] !== MAGIC[i]) throw new Error('Not a seouk26 media blob');
   const chunk = new DataView(enc.buffer, enc.byteOffset).getUint32(4);
   const parts: Uint8Array[] = [];
   let r = 8, i = 0, total = 0;

@@ -1,0 +1,51 @@
+/** Tiny hash router, so the phone back gesture and the PWA back button work. */
+import { useSyncExternalStore } from 'react';
+
+export type Route =
+  | { name: 'journal'; filter?: 'all' | 'text' | 'voice' | 'video' }
+  | { name: 'notes'; filter?: 'all' | 'starred' | 'trash' }
+  | { name: 'tasks' }
+  | { name: 'search'; q?: string }
+  | { name: 'settings' }
+  | { name: 'item'; id: string };
+
+export function parse(hash: string): Route {
+  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
+  const [a, b] = path.split('/');
+  const q = new URLSearchParams(query);
+  switch (a) {
+    case 'notes': return { name: 'notes', filter: (b as 'starred' | 'trash') || 'all' };
+    case 'tasks': return { name: 'tasks' };
+    case 'search': return { name: 'search', q: q.get('q') ?? '' };
+    case 'settings': return { name: 'settings' };
+    case 'item': return b ? { name: 'item', id: b } : { name: 'journal' };
+    default: return { name: 'journal', filter: (b as 'text' | 'voice' | 'video') || 'all' };
+  }
+}
+
+export function href(r: Route): string {
+  switch (r.name) {
+    case 'journal': return `#/${r.filter && r.filter !== 'all' ? `journal/${r.filter}` : ''}`;
+    case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
+    case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
+    case 'item': return `#/item/${r.id}`;
+    default: return `#/${r.name}`;
+  }
+}
+
+let depth = 0; // in-app pushes, so "back" never leaves the app
+export const go = (r: Route, replace = false) => {
+  const h = href(r);
+  if (location.hash === h) return;
+  if (replace) { history.replaceState(null, '', h); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+  else { depth++; location.hash = h; }
+};
+export const back = (fallback: Route) => {
+  if (depth > 0) { depth--; history.back(); } else go(fallback, true);
+};
+
+const sub = (l: () => void) => { window.addEventListener('hashchange', l); return () => window.removeEventListener('hashchange', l); };
+export function useRoute(): Route {
+  const hash = useSyncExternalStore(sub, () => location.hash);
+  return parse(hash);
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "hushnote",
+  "name": "seouk26",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -16,14 +16,14 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "hushnote",
-      // Replace with the id printed by: npx wrangler d1 create hushnote
+      "database_name": "seouk26",
+      // Replace with the id printed by: npx wrangler d1 create seouk26
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
   // Encrypted voice notes and video journals. The Worker never sees plaintext media.
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "hushnote-media" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "seouk26-media" }],
   "vars": {
     // Per-account cap on encrypted media, in bytes (default 1 GiB).
     "MEDIA_QUOTA_BYTES": "1073741824",

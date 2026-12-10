@@ -24,9 +24,9 @@ export async function verifyRequest(
   body: Uint8Array | 'UNSIGNED-PAYLOAD',
   now = Date.now(),
 ): Promise<AuthResult> {
-  const pubkey = req.headers.get('x-hn-pub') ?? '';
-  const ts = req.headers.get('x-hn-ts') ?? '';
-  const sig = req.headers.get('x-hn-sig') ?? '';
+  const pubkey = req.headers.get('x-sk-pub') ?? '';
+  const ts = req.headers.get('x-sk-ts') ?? '';
+  const sig = req.headers.get('x-sk-sig') ?? '';
   if (!/^[0-9a-f]{64}$/.test(pubkey)) return { ok: false, reason: 'bad public key' };
   if (!/^[0-9a-f]{128}$/.test(sig)) return { ok: false, reason: 'bad signature' };
   const t = Number(ts);

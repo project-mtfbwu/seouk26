@@ -1,92 +1,131 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { ArrowLeft, Check, Cloud, Copy, Eye, KeyRound, Loader2, Lock, Mic, Video } from 'lucide-react';
 import { isValidPhrase, newPhrase } from '../crypto/keys';
 import { unlock } from '../lib/store';
-import { Icon } from './Icon';
 
-/** Styled after VS Code's Welcome page. */
+type Step = 'start' | 'create' | 'verify' | 'restore';
+
+/**
+ * Wallet-app onboarding (Phantom / Coinbase Wallet): the phrase is blurred until
+ * you choose to reveal it, then you prove you saved it by picking three words.
+ */
 export function Onboarding() {
-  const [step, setStep] = useState<'start' | 'create' | 'restore'>('start');
+  const [step, setStep] = useState<Step>('start');
   const [words, setWords] = useState<12 | 24>(12);
   const [phrase, setPhrase] = useState(() => newPhrase(12));
+  const [revealed, setRevealed] = useState(false);
   const [input, setInput] = useState('');
-  const [saved, setSaved] = useState(false);
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
 
   async function go(p: string) {
     setBusy(true); setErr('');
     try { await unlock(p, remember); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
   }
+  const regenerate = (n: 12 | 24) => { setWords(n); setPhrase(newPhrase(n)); setRevealed(false); };
 
   return (
-    <div className="welcome">
-      <div className="welcome-inner">
-        <h1 className="welcome-title">Hushnote</h1>
-        <p className="welcome-sub">Notes, tasks, voice notes and video journals, encrypted on your device.</p>
+    <div className="onb">
+      <div className="onb-card">
+        {step !== 'start' && <button className="onb-back" onClick={() => setStep(step === 'verify' ? 'create' : 'start')} aria-label="Back"><ArrowLeft /></button>}
 
         {step === 'start' && (
-          <div className="welcome-cols">
-            <section>
-              <h2>Start</h2>
-              <button className="link-row" onClick={() => setStep('create')}><Icon name="new-file" /> Create a new vault…</button>
-              <button className="link-row" onClick={() => setStep('restore')}><Icon name="key" /> Open a vault with my recovery phrase…</button>
-            </section>
-            <section>
-              <h2>How it works</h2>
-              <ul className="walk">
-                <li><Icon name="key" /><div><b>Your phrase is your account.</b><span>No email, no password. 12 or 24 words, made on this device.</span></div></li>
-                <li><Icon name="lock" /><div><b>Everything is encrypted before it leaves.</b><span>Text, tasks, voice and video: XChaCha20-Poly1305.</span></div></li>
-                <li><Icon name="cloud" /><div><b>Cloudflare only stores ciphertext.</b><span>D1 holds encrypted rows, R2 holds encrypted media.</span></div></li>
-              </ul>
-            </section>
-          </div>
+          <>
+            <img src="/icon.svg" alt="" className="onb-logo" />
+            <h1>seouk26</h1>
+            <p className="onb-lede">Your private journal, notes and tasks, with voice notes and video. Encrypted on your device.</p>
+            <ul className="onb-points">
+              <li><span><KeyRound /></span>No email or password. A recovery phrase is your account.</li>
+              <li><span><Mic /></span>Hold-to-record voice notes and video journals.</li>
+              <li><span><Cloud /></span>Syncs through Cloudflare, which only ever sees ciphertext.</li>
+            </ul>
+            <button className="cta" onClick={() => setStep('create')}>Create a new vault</button>
+            <button className="cta ghost" onClick={() => setStep('restore')}>I already have a recovery phrase</button>
+          </>
         )}
 
         {step === 'create' && (
-          <section className="phrase-step">
-            <h2>Your recovery phrase</h2>
-            <p className="muted">Write these words down in order and keep them offline. They are the only way into your vault. Nobody, including the server, can reset them.</p>
-            <div className="seg" role="radiogroup" aria-label="Phrase length">
-              {([12, 24] as const).map((n) => (
-                <button key={n} role="radio" aria-checked={words === n} className={words === n ? 'on' : ''} onClick={() => { setWords(n); setPhrase(newPhrase(n)); setSaved(false); }}>{n} words</button>
-              ))}
+          <>
+            <h1>Secret recovery phrase</h1>
+            <p className="onb-lede">This is the only way into your vault. Write it down in order and keep it somewhere safe and offline.</p>
+            <div className="seg center">
+              {([12, 24] as const).map((n) => <button key={n} className={words === n ? 'on' : ''} onClick={() => regenerate(n)} aria-pressed={words === n}>{n} words</button>)}
             </div>
-            <ol className="phrase-grid">
-              {phrase.split(' ').map((w, i) => <li key={i}><span className="num mono">{String(i + 1).padStart(2, '0')}</span><span className="mono word">{w}</span></li>)}
-            </ol>
-            <div className="row gap">
-              <button className="btn secondary" onClick={() => void navigator.clipboard.writeText(phrase)}><Icon name="copy" /> Copy</button>
-              <button className="btn secondary" onClick={() => { setPhrase(newPhrase(words)); setSaved(false); }}><Icon name="refresh" /> New phrase</button>
+            <div className={`phrase ${revealed ? '' : 'blurred'}`}>
+              <ol>{phrase.split(' ').map((w, i) => <li key={i}><i>{i + 1}</i>{w}</li>)}</ol>
+              {!revealed && (
+                <button className="phrase-cover" onClick={() => setRevealed(true)}>
+                  <Eye /><b>Tap to reveal your phrase</b><span>Make sure no one is watching your screen.</span>
+                </button>
+              )}
             </div>
-            <label className="check"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I have written down my recovery phrase</label>
-            <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Stay unlocked on this device <span className="muted">(only on a device you alone use)</span></label>
-            {err && <p className="error">{err}</p>}
-            <div className="row gap">
-              <button className="btn secondary" onClick={() => setStep('start')}>Back</button>
-              <button className="btn" disabled={!saved || busy} onClick={() => void go(phrase)}>{busy ? <Icon name="loading" spin /> : <Icon name="lock" />} Create vault</button>
-            </div>
-          </section>
+            <button className="link-btn" disabled={!revealed} onClick={() => { void navigator.clipboard.writeText(phrase); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+              {copied ? <><Check /> Copied</> : <><Copy /> Copy to clipboard</>}
+            </button>
+            <button className="cta" disabled={!revealed} onClick={() => setStep('verify')}>I saved it</button>
+          </>
         )}
 
+        {step === 'verify' && <Verify phrase={phrase} remember={remember} setRemember={setRemember} busy={busy} err={err} onDone={() => void go(phrase)} />}
+
         {step === 'restore' && (
-          <section className="phrase-step">
-            <h2>Open your vault</h2>
-            <p className="muted">Type your 12 or 24 words. They are checked and turned into keys here; they are never sent anywhere.</p>
-            <textarea className="input mono phrase-input" rows={3} value={input} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="none"
-              placeholder="word word word …" onChange={(e) => setInput(e.target.value)} aria-label="Recovery phrase" />
-            <p className={`muted small ${input && !isValidPhrase(input) ? 'warn' : ''}`}>
-              {input.trim().split(/\s+/).filter(Boolean).length} words{input && (isValidPhrase(input) ? ' · checksum OK' : ' · not a valid phrase yet')}
+          <>
+            <h1>Open your vault</h1>
+            <p className="onb-lede">Enter your 12 or 24 words. They are checked and turned into keys on this device and never sent anywhere.</p>
+            <textarea className="phrase-input" rows={4} value={input} autoFocus spellCheck={false} autoComplete="off" autoCapitalize="none"
+              placeholder="Separate each word with a space" onChange={(e) => setInput(e.target.value)} aria-label="Recovery phrase" />
+            <p className={`onb-hint ${input && !isValidPhrase(input) ? 'warn' : ''}`}>
+              {input.trim().split(/\s+/).filter(Boolean).length} words{input && (isValidPhrase(input) ? ' · looks good' : '')}
             </p>
-            <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Stay unlocked on this device</label>
-            {err && <p className="error">{err}</p>}
-            <div className="row gap">
-              <button className="btn secondary" onClick={() => setStep('start')}>Back</button>
-              <button className="btn" disabled={!isValidPhrase(input) || busy} onClick={() => void go(input)}>{busy ? <Icon name="loading" spin /> : <Icon name="unlock" />} Open vault</button>
-            </div>
-          </section>
+            <label className="switch-row"><span>Stay unlocked on this device</span><Switch on={remember} set={setRemember} /></label>
+            {err && <p className="onb-err">{err}</p>}
+            <button className="cta" disabled={!isValidPhrase(input) || busy} onClick={() => void go(input)}>{busy ? <Loader2 className="spin" /> : <Lock />} Open vault</button>
+          </>
         )}
       </div>
+      <p className="onb-foot"><Video /> Voice and video are encrypted before upload · XChaCha20-Poly1305</p>
     </div>
   );
+}
+
+function Verify({ phrase, remember, setRemember, busy, err, onDone }: {
+  phrase: string; remember: boolean; setRemember: (v: boolean) => void; busy: boolean; err: string; onDone: () => void;
+}) {
+  const ws = phrase.split(' ');
+  const quiz = useMemo(() => {
+    const idx = [...ws.keys()].sort(() => Math.random() - 0.5).slice(0, 3).sort((a, b) => a - b);
+    return idx.map((i) => {
+      const decoys = ws.filter((_, j) => j !== i).sort(() => Math.random() - 0.5).slice(0, 2);
+      return { i, options: [ws[i], ...decoys].sort(() => Math.random() - 0.5) };
+    });
+  }, [phrase]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [picked, setPicked] = useState<Record<number, string>>({});
+  const allRight = quiz.every((q) => picked[q.i] === ws[q.i]);
+
+  return (
+    <>
+      <h1>Confirm your phrase</h1>
+      <p className="onb-lede">Tap the right word for each position.</p>
+      {quiz.map((q) => (
+        <div key={q.i} className="quiz">
+          <span>Word #{q.i + 1}</span>
+          <div>
+            {q.options.map((o) => {
+              const sel = picked[q.i] === o;
+              return <button key={o} className={`${sel ? (o === ws[q.i] ? 'right' : 'wrong') : ''}`} onClick={() => setPicked({ ...picked, [q.i]: o })}>{o}</button>;
+            })}
+          </div>
+        </div>
+      ))}
+      <label className="switch-row"><span>Stay unlocked on this device<small>Only on a device you alone use</small></span><Switch on={remember} set={setRemember} /></label>
+      {err && <p className="onb-err">{err}</p>}
+      <button className="cta" disabled={!allRight || busy} onClick={onDone}>{busy ? <Loader2 className="spin" /> : <Lock />} Create vault</button>
+    </>
+  );
+}
+
+export function Switch({ on, set }: { on: boolean; set: (v: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={on} className={`switch ${on ? 'on' : ''}`} onClick={() => set(!on)}><span /></button>;
 }

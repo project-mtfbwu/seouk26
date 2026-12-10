@@ -10,8 +10,8 @@ import { decryptMedia, encryptMedia } from '../crypto/media';
 import { api, ApiError } from './api';
 import { newId, type Attachment, type Kind, type Note, type Row } from './types';
 
-const idb = createStore('hushnote', 'kv');
-const PHRASE_KEY = 'hn:phrase';
+const idb = createStore('seouk26', 'kv');
+const PHRASE_KEY = 'sk:phrase';
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
 

@@ -1,0 +1,67 @@
+import { Fragment, useMemo } from 'react';
+import { BookOpen } from 'lucide-react';
+import { addMedia, createNote } from '../lib/store';
+import type { Attachment, Note } from '../lib/types';
+import { dayKey, dayLabel } from '../lib/format';
+import { go, type Route } from '../lib/router';
+import { toast } from '../lib/ui';
+import { Composer } from './Composer';
+import { EntryCard } from './EntryCard';
+import { Header } from './Header';
+
+type Filter = 'all' | 'text' | 'voice' | 'video';
+const TABS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'text', label: 'Text' }, { id: 'voice', label: 'Voice' }, { id: 'video', label: 'Video' }];
+
+/** The journal: a private timeline. Newest first like X; a day's entries are threaded like Threads. */
+export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
+  notes: Note[]; filter?: Filter; onRecordVideo: (cb: (a: Attachment) => void) => void; shareText?: string;
+}) {
+  const entries = useMemo(() => notes
+    .filter((n) => n.kind === 'journal' && !n.trashed)
+    .filter((n) => filter === 'all'
+      || (filter === 'text' && !n.attachments.length)
+      || (filter === 'voice' && n.attachments.some((a) => a.kind === 'audio'))
+      || (filter === 'video' && n.attachments.some((a) => a.kind === 'video')))
+    .sort((a, b) => b.createdAt - a.createdAt), [notes, filter]);
+
+  return (
+    <section className="view feed">
+      <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} />
+      <div className="feed-composer">
+        <Composer
+          placeholder="What's on your mind?"
+          onText={(text) => { createNote('journal', { body: text }); toast('Saved · encrypted'); }}
+          onVoice={async (take) => {
+            const a = await addMedia(take.blob, { kind: 'audio', mime: take.mime, duration: take.duration, peaks: take.peaks });
+            createNote('journal', { attachments: [a] });
+            toast('Voice note saved · encrypted');
+          }}
+          onVideo={() => onRecordVideo((a) => { createNote('journal', { attachments: [a] }); toast('Video saved · encrypted'); })}
+          initialText={shareText}
+          key={shareText}
+        />
+      </div>
+      <div className="feed-list" role="feed" aria-label="Journal entries">
+        {entries.length === 0 && (
+          <div className="empty">
+            <BookOpen />
+            <h2>{filter === 'all' ? 'Your journal is empty' : `No ${filter} entries yet`}</h2>
+            <p>Write a thought, hold the mic for a voice note, or tap the camera for a video entry. Everything is encrypted before it leaves this device.</p>
+          </div>
+        )}
+        {entries.map((n, i) => {
+          const k = dayKey(n.createdAt);
+          const prev = entries[i - 1], next = entries[i + 1];
+          const newDay = !prev || dayKey(prev.createdAt) !== k;
+          return (
+            <Fragment key={n.id}>
+              {newDay && <div className="day-sep" id={`day-${k}`}><span>{dayLabel(n.createdAt)}</span></div>}
+              <EntryCard n={n} onOpen={() => go({ name: 'item', id: n.id })}
+                threadUp={!newDay} threadDown={!!next && dayKey(next.createdAt) === k} />
+            </Fragment>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
