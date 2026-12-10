@@ -14,7 +14,8 @@
     "deploy": "npm run build && wrangler d1 migrations apply seouk26 --remote && wrangler deploy",
     "test": "vitest run",
     "test:e2e": "node tests/e2e.cjs",
-    "icons": "node scripts/make-icons.cjs"
+    "icons": "node scripts/make-icons.cjs",
+    "deploy:embedded": "npm run build && node scripts/embed-assets.mjs && wrangler d1 migrations apply seouk26 --remote -c wrangler.embedded.json && wrangler deploy -c wrangler.embedded.json"
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",

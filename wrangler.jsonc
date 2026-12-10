@@ -18,7 +18,7 @@
       "binding": "DB",
       "database_name": "seouk26",
       // Replace with the id printed by: npx wrangler d1 create seouk26
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "4ad87673-e968-49d1-903f-80b45c6fe911",
       "migrations_dir": "migrations"
     }
   ],

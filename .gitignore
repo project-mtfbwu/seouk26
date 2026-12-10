@@ -4,3 +4,5 @@ dist
 .dev.vars*
 *.log
 test-results
+worker/assets.gen.ts
+wrangler.embedded.json
