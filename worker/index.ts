@@ -1,0 +1,152 @@
+import { Hono } from 'hono';
+import { verifyRequest } from './auth';
+
+type Env = {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  ASSETS: Fetcher;
+  MEDIA_QUOTA_BYTES: string;
+  MAX_BLOB_BYTES: string;
+};
+type Vars = { pubkey: string; body: Uint8Array };
+
+const ID = /^[A-Za-z0-9_-]{8,64}$/;
+const B64 = /^[A-Za-z0-9+/=]+$/;
+const MAX_NOTE_CIPHERTEXT = 2_000_000; // ~1.5 MB of encrypted JSON per note (thumbnails included)
+
+const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
+
+app.get('/health', (c) => c.json({ ok: true }));
+
+// Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
+app.use('*', async (c, next) => {
+  if (c.req.path === '/api/health') return next();
+  const isMediaUpload = c.req.method === 'PUT' && c.req.path.startsWith('/api/blobs/');
+  let body: Uint8Array = new Uint8Array();
+  if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+    body = new Uint8Array(await c.req.arrayBuffer());
+  }
+  const auth = await verifyRequest(c.req.raw, isMediaUpload ? 'UNSIGNED-PAYLOAD' : body);
+  if (!auth.ok) return c.json({ error: auth.reason }, 401);
+  c.set('pubkey', auth.pubkey);
+  c.set('body', body);
+  await next();
+});
+
+/** Incremental pull: rows changed since the caller's last server_seq. */
+app.get('/notes', async (c) => {
+  const since = Number(c.req.query('since') ?? 0) || 0;
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, ciphertext, nonce, deleted, updated_at, server_seq
+       FROM notes WHERE user_pubkey = ?1 AND server_seq > ?2
+      ORDER BY server_seq ASC LIMIT 1000`,
+  ).bind(c.get('pubkey'), since).all();
+  return c.json({ notes: results, now: Date.now() });
+});
+
+/** Push a batch of encrypted rows. Last writer (by client updated_at) wins. */
+app.post('/notes', async (c) => {
+  let payload: { notes?: unknown };
+  try { payload = JSON.parse(new TextDecoder().decode(c.get('body'))); }
+  catch { return c.json({ error: 'invalid json' }, 400); }
+  const rows = Array.isArray(payload.notes) ? payload.notes : null;
+  if (!rows || rows.length > 200) return c.json({ error: 'send 1-200 notes' }, 400);
+
+  const pubkey = c.get('pubkey');
+  const seq = Date.now();
+  const stmts: D1PreparedStatement[] = [];
+  for (const r of rows as Record<string, unknown>[]) {
+    const { id, ciphertext, nonce, deleted, updated_at } = r;
+    if (typeof id !== 'string' || !ID.test(id)) return c.json({ error: 'bad id' }, 400);
+    if (typeof ciphertext !== 'string' || !B64.test(ciphertext) || ciphertext.length > MAX_NOTE_CIPHERTEXT)
+      return c.json({ error: 'bad ciphertext' }, 400);
+    if (typeof nonce !== 'string' || !B64.test(nonce) || nonce.length !== 32) return c.json({ error: 'bad nonce' }, 400);
+    if (typeof updated_at !== 'number' || !Number.isFinite(updated_at)) return c.json({ error: 'bad updated_at' }, 400);
+    // The WHERE on the conflict branch stops one account from overwriting another's id,
+    // and stops an older edit from clobbering a newer one.
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notes (id, user_pubkey, ciphertext, nonce, deleted, updated_at, server_seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(id) DO UPDATE SET
+           ciphertext = excluded.ciphertext, nonce = excluded.nonce, deleted = excluded.deleted,
+           updated_at = excluded.updated_at, server_seq = excluded.server_seq
+         WHERE notes.user_pubkey = excluded.user_pubkey AND excluded.updated_at > notes.updated_at`,
+      ).bind(id, pubkey, ciphertext, nonce, deleted ? 1 : 0, Math.trunc(updated_at), seq),
+    );
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, server_seq: seq });
+});
+
+/** Upload an encrypted media object. The body streams straight into R2. */
+app.put('/blobs/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!ID.test(id)) return c.json({ error: 'bad id' }, 400);
+  const size = Number(c.req.header('content-length'));
+  if (!Number.isFinite(size) || size <= 0) return c.json({ error: 'content-length required' }, 411);
+  if (size > Number(c.env.MAX_BLOB_BYTES)) return c.json({ error: 'too large' }, 413);
+
+  const pubkey = c.get('pubkey');
+  const existing = await c.env.DB.prepare('SELECT user_pubkey FROM blobs WHERE id = ?1').bind(id).first<{ user_pubkey: string }>();
+  if (existing && existing.user_pubkey !== pubkey) return c.json({ error: 'id taken' }, 409);
+  if (existing) return c.json({ ok: true }); // idempotent retry
+  const used = await c.env.DB.prepare('SELECT COALESCE(SUM(size),0) AS used FROM blobs WHERE user_pubkey = ?1')
+    .bind(pubkey).first<{ used: number }>();
+  if ((used?.used ?? 0) + size > Number(c.env.MEDIA_QUOTA_BYTES)) return c.json({ error: 'quota exceeded' }, 413);
+
+  await c.env.MEDIA.put(`${pubkey}/${id}`, c.req.raw.body!, {
+    httpMetadata: { contentType: 'application/octet-stream' },
+  });
+  await c.env.DB.prepare('INSERT INTO blobs (id, user_pubkey, size, created_at) VALUES (?1, ?2, ?3, ?4)')
+    .bind(id, pubkey, size, Date.now()).run();
+  return c.json({ ok: true });
+});
+
+app.get('/blobs/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!ID.test(id)) return c.json({ error: 'bad id' }, 400);
+  const obj = await c.env.MEDIA.get(`${c.get('pubkey')}/${id}`);
+  if (!obj) return c.json({ error: 'not found' }, 404);
+  return new Response(obj.body, {
+    headers: { 'content-type': 'application/octet-stream', 'content-length': String(obj.size), 'cache-control': 'private, max-age=31536000, immutable' },
+  });
+});
+
+app.delete('/blobs/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!ID.test(id)) return c.json({ error: 'bad id' }, 400);
+  const pubkey = c.get('pubkey');
+  await c.env.MEDIA.delete(`${pubkey}/${id}`);
+  await c.env.DB.prepare('DELETE FROM blobs WHERE id = ?1 AND user_pubkey = ?2').bind(id, pubkey).run();
+  return c.json({ ok: true });
+});
+
+app.get('/usage', async (c) => {
+  const row = await c.env.DB.prepare('SELECT COALESCE(SUM(size),0) AS used, COUNT(*) AS count FROM blobs WHERE user_pubkey = ?1')
+    .bind(c.get('pubkey')).first<{ used: number; count: number }>();
+  return c.json({ used: row?.used ?? 0, count: row?.count ?? 0, quota: Number(c.env.MEDIA_QUOTA_BYTES) });
+});
+
+/** Erase the account: every ciphertext row and media object owned by this key. */
+app.delete('/account', async (c) => {
+  const pubkey = c.get('pubkey');
+  let cursor: string | undefined;
+  do {
+    const list = await c.env.MEDIA.list({ prefix: `${pubkey}/`, cursor });
+    if (list.objects.length) await c.env.MEDIA.delete(list.objects.map((o) => o.key));
+    cursor = list.truncated ? list.cursor : undefined;
+  } while (cursor);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM notes WHERE user_pubkey = ?1').bind(pubkey),
+    c.env.DB.prepare('DELETE FROM blobs WHERE user_pubkey = ?1').bind(pubkey),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: 'server error' }, 500);
+});
+
+export default app;

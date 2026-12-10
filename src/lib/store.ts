@@ -1,0 +1,243 @@
+/**
+ * Offline-first store. IndexedDB holds only ciphertext (the same rows the
+ * server holds) plus encrypted media; decrypted notes live in memory.
+ */
+import { useSyncExternalStore } from 'react';
+import { createStore, del, get, set } from 'idb-keyval';
+import { deriveKeys, type Keys } from '../crypto/keys';
+import { open, seal } from '../crypto/seal';
+import { decryptMedia, encryptMedia } from '../crypto/media';
+import { api, ApiError } from './api';
+import { newId, type Attachment, type Kind, type Note, type Row } from './types';
+
+const idb = createStore('hushnote', 'kv');
+const PHRASE_KEY = 'hn:phrase';
+
+export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
+
+interface State {
+  keys: Keys | null;
+  notes: Note[];
+  sync: SyncState;
+  syncError?: string;
+  pendingUploads: number;
+  lastSyncedAt?: number;
+  ready: boolean;
+}
+
+let state: State = { keys: null, notes: [], sync: 'idle', pendingUploads: 0, ready: false };
+const listeners = new Set<() => void>();
+const emit = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
+
+export const useStore = <T,>(sel: (s: State) => T) =>
+  useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => sel(state));
+
+// ---- in-memory working set ---------------------------------------------------
+let rows: Record<string, Row> = {};
+let notes = new Map<string, Note>();
+let dirty = new Set<string>();
+let pendingBlobs = new Set<string>();
+let lastSeq = 0;
+const k = (s: string) => `${state.keys!.pubkeyHex.slice(0, 16)}:${s}`;
+
+const publish = () => emit({
+  notes: [...notes.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+  pendingUploads: pendingBlobs.size,
+});
+
+async function persist() {
+  await Promise.all([
+    set(k('rows'), rows, idb), set(k('dirty'), [...dirty], idb),
+    set(k('pending'), [...pendingBlobs], idb), set(k('seq'), lastSeq, idb),
+  ]);
+}
+
+// ---- session -----------------------------------------------------------------
+export async function unlock(phrase: string, remember: boolean) {
+  const keys = await deriveKeys(phrase);
+  (remember ? localStorage : sessionStorage).setItem(PHRASE_KEY, phrase);
+  emit({ keys });
+  rows = (await get(k('rows'), idb)) ?? {};
+  dirty = new Set((await get(k('dirty'), idb)) ?? []);
+  pendingBlobs = new Set((await get(k('pending'), idb)) ?? []);
+  lastSeq = (await get(k('seq'), idb)) ?? 0;
+  notes = new Map();
+  for (const r of Object.values(rows)) decryptRow(r);
+  publish();
+  emit({ ready: true });
+  void syncNow();
+}
+
+export async function resume() {
+  const phrase = sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY);
+  if (phrase) await unlock(phrase, !!localStorage.getItem(PHRASE_KEY)).catch(() => lock());
+  else emit({ ready: true });
+}
+
+export function lock() {
+  sessionStorage.removeItem(PHRASE_KEY);
+  localStorage.removeItem(PHRASE_KEY);
+  mediaUrls.forEach((u) => URL.revokeObjectURL(u));
+  mediaUrls.clear();
+  rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set();
+  emit({ keys: null, notes: [], ready: true, sync: 'idle' });
+}
+
+export const currentPhrase = () => sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY) ?? '';
+
+function decryptRow(r: Row) {
+  if (r.deleted) { notes.delete(r.id); return; }
+  try { notes.set(r.id, open<Note>(state.keys!.notesKey, r.id, r.ciphertext, r.nonce)); }
+  catch { console.warn('Could not decrypt', r.id); }
+}
+
+// ---- mutations -----------------------------------------------------------------
+export function createNote(kind: Kind, init: Partial<Note> = {}): Note {
+  const now = Date.now();
+  const note: Note = {
+    id: newId('n'), kind, title: '', body: '', tasks: [], attachments: [], tags: [],
+    starred: false, trashed: false, createdAt: now, updatedAt: now, ...init,
+  };
+  save(note);
+  return note;
+}
+
+export function save(note: Note) {
+  const n = { ...note, updatedAt: Math.max(Date.now(), note.updatedAt + 1) };
+  notes.set(n.id, n);
+  rows[n.id] = { id: n.id, ...seal(state.keys!.notesKey, n.id, n), deleted: 0, updated_at: n.updatedAt };
+  dirty.add(n.id);
+  publish();
+  void persist();
+  scheduleSync();
+  return n;
+}
+
+export const getNote = (id: string) => notes.get(id);
+
+/** Permanent delete: tombstone the row and remove its media everywhere. */
+export async function destroy(id: string) {
+  const n = notes.get(id);
+  notes.delete(id);
+  const now = Date.now();
+  rows[id] = { id, ...seal(state.keys!.notesKey, id, {}), deleted: 1, updated_at: now };
+  dirty.add(id);
+  publish();
+  await persist();
+  for (const a of n?.attachments ?? []) await removeMedia(a.blobId);
+  scheduleSync();
+}
+
+// ---- media ---------------------------------------------------------------------
+const mediaUrls = new Map<string, string>();
+
+/** Encrypts the recording on the device, queues the upload, returns the attachment. */
+export async function addMedia(blob: Blob, meta: Omit<Attachment, 'blobId' | 'size' | 'createdAt'>): Promise<Attachment> {
+  const blobId = newId('m');
+  const plain = new Uint8Array(await blob.arrayBuffer());
+  const enc = encryptMedia(state.keys!.mediaKey, blobId, plain);
+  await set(k(`blob:${blobId}`), enc, idb);
+  mediaUrls.set(blobId, URL.createObjectURL(blob));
+  pendingBlobs.add(blobId);
+  await persist();
+  publish();
+  return { ...meta, blobId, size: plain.length, createdAt: Date.now() };
+}
+
+/** Object URL of decrypted media: memory, then the local encrypted cache, then R2. */
+export async function mediaUrl(a: Attachment): Promise<string> {
+  const hit = mediaUrls.get(a.blobId);
+  if (hit) return hit;
+  let enc: Uint8Array | undefined = await get(k(`blob:${a.blobId}`), idb);
+  if (!enc) {
+    enc = await api.getBlob(state.keys!, a.blobId);
+    await set(k(`blob:${a.blobId}`), enc, idb);
+  }
+  const plain = decryptMedia(state.keys!.mediaKey, a.blobId, enc);
+  const url = URL.createObjectURL(new Blob([plain as BlobPart], { type: a.mime }));
+  mediaUrls.set(a.blobId, url);
+  return url;
+}
+
+export async function removeMedia(blobId: string) {
+  const url = mediaUrls.get(blobId);
+  if (url) URL.revokeObjectURL(url);
+  mediaUrls.delete(blobId);
+  await del(k(`blob:${blobId}`), idb);
+  if (pendingBlobs.delete(blobId)) { await persist(); publish(); return; }
+  try { await api.deleteBlob(state.keys!, blobId); } catch (e) { console.warn('blob delete failed', e); }
+}
+
+// ---- sync ----------------------------------------------------------------------
+let timer: ReturnType<typeof setTimeout> | undefined;
+let running: Promise<void> | null = null;
+export function scheduleSync(delay = 800) {
+  clearTimeout(timer);
+  timer = setTimeout(() => void syncNow(), delay);
+}
+
+export function syncNow(): Promise<void> {
+  if (!state.keys) return Promise.resolve();
+  if (running) return running.then(() => syncNow());
+  running = doSync().finally(() => { running = null; });
+  return running;
+}
+
+async function doSync() {
+  const keys = state.keys!;
+  if (!navigator.onLine) { emit({ sync: 'offline' }); return; }
+  emit({ sync: 'syncing', syncError: undefined });
+  try {
+    // 1. media first, so no note ever points at a blob the server lacks
+    for (const id of [...pendingBlobs]) {
+      const enc: Uint8Array | undefined = await get(k(`blob:${id}`), idb);
+      if (enc) await api.putBlob(keys, id, enc);
+      pendingBlobs.delete(id);
+      await persist(); publish();
+    }
+    // 2. push local edits
+    const ids = [...dirty];
+    for (let i = 0; i < ids.length; i += 50) {
+      const batch = ids.slice(i, i + 50).map((id) => rows[id]).filter(Boolean);
+      await api.push(keys, batch);
+      batch.forEach((r) => { if (rows[r.id]?.updated_at === r.updated_at) dirty.delete(r.id); });
+      await persist();
+    }
+    // 3. pull. A small overlap covers writes that landed in the same millisecond.
+    for (;;) {
+      const { notes: remote } = await api.pull(keys, Math.max(0, lastSeq - 5000));
+      for (const r of remote) {
+        const local = rows[r.id];
+        if (local && local.updated_at >= r.updated_at) continue;
+        rows[r.id] = r;
+        dirty.delete(r.id);
+        decryptRow(r);
+      }
+      const maxSeq = remote.reduce((m, r) => Math.max(m, r.server_seq ?? 0), lastSeq);
+      const advanced = maxSeq > lastSeq;
+      lastSeq = maxSeq;
+      if (remote.length < 1000 || !advanced) break;
+    }
+    await persist();
+    publish();
+    emit({ sync: 'idle', lastSyncedAt: Date.now() });
+  } catch (e) {
+    const offline = !navigator.onLine || (e instanceof TypeError);
+    emit({ sync: offline ? 'offline' : 'error', syncError: e instanceof ApiError ? e.message : String(e) });
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => void syncNow());
+  window.addEventListener('offline', () => emit({ sync: 'offline' }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void syncNow(); });
+  setInterval(() => { if (document.visibilityState === 'visible') void syncNow(); }, 30_000);
+}
+
+export const getState = () => state;
+export const usage = () => api.usage(state.keys!);
+export async function eraseAccount() {
+  await api.deleteAccount(state.keys!);
+  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb);
+  lock();
+}
