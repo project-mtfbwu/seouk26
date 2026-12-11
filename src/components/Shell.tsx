@@ -102,7 +102,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         {item && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
       </main>
 
-      <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} />
+      <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
       {route.name !== 'item' && route.name !== 'settings' && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
@@ -130,13 +130,13 @@ export function Shell({ shareText }: { shareText?: string }) {
         {toasts.map((t) => <div key={t.id} className="toast">{t.text}{t.action && <button onClick={t.action.run}>{t.action.label}</button>}</div>)}
       </div>
       {video && <VideoRecorder onClose={() => setVideo(null)} onSaved={(a) => { video(a); setVideo(null); }} />}
-      {palette && <Palette notes={notes} commands={commands} onOpen={(id) => go({ name: 'item', id })} onClose={() => setPalette(false)} />}
+      {palette && <Palette notes={notes} commands={commands} onOpen={(id) => go({ name: 'item', id })} onTag={(t) => go({ name: 'search', q: '#' + t })} onClose={() => setPalette(false)} />}
     </div>
   );
 }
 
 /** X's right column: search pill + cards ("On this day", latest voice note, vault). */
-function Aside({ notes, onPalette, sync }: { notes: import('../lib/types').Note[]; onPalette: () => void; sync: React.ReactNode }) {
+function Aside({ notes, onPalette, sync, showSearch }: { notes: import('../lib/types').Note[]; onPalette: () => void; sync: React.ReactNode; showSearch: boolean }) {
   const live = notes.filter((n) => !n.trashed);
   const today = new Date();
   const onThisDay = live.filter((n) => {
@@ -148,7 +148,7 @@ function Aside({ notes, onPalette, sync }: { notes: import('../lib/types').Note[
   const open = live.flatMap((n) => n.tasks.filter((t) => !t.done).map((t) => ({ ...t, list: n })));
   return (
     <aside className="aside">
-      <button className="search-pill fake" onClick={onPalette}><Search /><span>Search</span><kbd>⌘K</kbd></button>
+      {showSearch && <button className="search-pill fake" onClick={onPalette}><Search /><span>Search</span><kbd>⌘K</kbd></button>}
       {voiceA && (
         <div className="a-card"><h2>Latest voice note</h2><div className="a-pad"><VoiceNote a={voiceA} /></div></div>
       )}

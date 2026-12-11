@@ -14,7 +14,11 @@ export interface Attachment {
   createdAt: number;
 }
 
-export interface TaskItem { id: string; text: string; done: boolean }
+export interface TaskItem {
+  id: string; text: string; done: boolean;
+  /** due day, YYYY-MM-DD (phase 3) */
+  due?: string;
+}
 
 /** The decrypted shape. Every field here is inside the ciphertext; the server sees none of it. */
 export interface Note {
@@ -28,6 +32,11 @@ export interface Note {
   mood?: string;
   starred: boolean;
   trashed: boolean;
+  /** calendar day for notes and task lists, YYYY-MM-DD; a journal entry's day is its createdAt */
+  date?: string;
+  folderId?: string;
+  pinned?: boolean;
+  archived?: boolean;
   createdAt: number;
   updatedAt: number;
 }

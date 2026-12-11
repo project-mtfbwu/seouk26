@@ -3,6 +3,7 @@ import type { Note } from '../lib/types';
 import { save } from '../lib/store';
 import { ago, noteTitle } from '../lib/format';
 import { toast } from '../lib/ui';
+import { highlightRanges } from '../lib/search';
 import { Avatar } from './Avatar';
 import { VoiceNote } from './VoiceNote';
 import { VideoMedia } from './VideoMedia';
@@ -26,7 +27,11 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
     toast('Moved to trash', { label: 'Undo', run: () => save({ ...n, trashed: false }) });
   };
   const title = n.title.trim() || (n.kind !== 'journal' ? noteTitle(n) : '');
-  const body = n.title.trim() || n.kind === 'journal' ? n.body : n.body.split('\n').slice(1).join('\n');
+  let body = n.title.trim() || n.kind === 'journal' ? n.body : n.body.split('\n').slice(1).join('\n');
+  if (query) { // search: start the clamped text near the first hit so it is visible
+    const first = highlightRanges(body, query)[0];
+    if (first && first[0] > 90) { const cut = body.lastIndexOf(' ', first[0] - 40); body = '…' + body.slice(cut > 0 ? cut + 1 : first[0] - 40); }
+  }
 
   return (
     <article className={`post ${threadUp ? 't-up' : ''} ${compact ? 'compact' : ''}`} onClick={onOpen} tabIndex={0}
@@ -73,7 +78,11 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
 
 function hl(text: string, q?: string) {
   if (!q) return text;
-  const i = text.toLowerCase().indexOf(q.toLowerCase());
-  if (i < 0) return text;
-  return <>{text.slice(0, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
+  const ranges = highlightRanges(text, q);
+  if (!ranges.length) return text;
+  const out: React.ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([a, b], i) => { out.push(text.slice(at, a), <mark key={i}>{text.slice(a, b)}</mark>); at = b; });
+  out.push(text.slice(at));
+  return <>{out}</>;
 }

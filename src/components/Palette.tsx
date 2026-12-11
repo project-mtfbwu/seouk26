@@ -1,27 +1,48 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, CornerDownLeft, FileText, ListChecks, Search } from 'lucide-react';
+import { BookOpen, CornerDownLeft, FileText, Hash, ListChecks, Search } from 'lucide-react';
 import type { Note } from '../lib/types';
 import { noteTitle, relLabel } from '../lib/format';
+import { search } from '../lib/search';
+import { tagCounts } from '../lib/tags';
 
 export interface Command { id: string; label: string; icon: React.ReactNode; keys?: string; run: () => void }
 
-/** Linear/Raycast-style ⌘K: one box for jumping to items and running commands. */
-export function Palette({ notes, commands, onOpen, onClose }: { notes: Note[]; commands: Command[]; onOpen: (id: string) => void; onClose: () => void }) {
+/**
+ * Linear/Raycast-style ⌘K: one box for jumping to items and running commands.
+ * Prefixes (Linear/VS Code): `>` commands only, `#` tags.
+ */
+export function Palette({ notes, commands, onOpen, onTag, onClose }: {
+  notes: Note[]; commands: Command[]; onOpen: (id: string) => void; onTag: (tag: string) => void; onClose: () => void;
+}) {
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
-  const term = q.trim().toLowerCase();
-  const items = useMemo(() => [
-    ...commands.filter((c) => c.label.toLowerCase().includes(term)).map((c) => ({ key: c.id, icon: c.icon, label: c.label, hint: c.keys ?? '', group: 'Commands', run: c.run })),
-    ...notes.filter((n) => !n.trashed && (!term || noteTitle(n).toLowerCase().includes(term) || n.body.toLowerCase().includes(term))).slice(0, 30)
-      .map((n) => ({ key: n.id, icon: n.kind === 'task' ? <ListChecks /> : n.kind === 'journal' ? <BookOpen /> : <FileText />, label: noteTitle(n), hint: relLabel(n.updatedAt), group: 'Items', run: () => onOpen(n.id) })),
-  ], [term, notes, commands, onOpen]);
+  const mode = q.startsWith('>') ? 'cmd' : q.startsWith('#') && !q.includes(' ') ? 'tag' : 'all';
+  const items = useMemo(() => {
+    const term = (mode === 'cmd' ? q.slice(1) : q).trim().toLowerCase();
+    const cmds = commands.filter((c) => term.split(/\s+/).every((w) => c.label.toLowerCase().includes(w)))
+      .map((c) => ({ key: c.id, icon: c.icon, label: c.label, hint: c.keys ?? '', group: 'Commands', run: c.run }));
+    if (mode === 'cmd') return cmds;
+    if (mode === 'tag') {
+      const t = q.slice(1).toLowerCase();
+      return tagCounts(notes).filter(([x]) => x.startsWith(t)).slice(0, 30)
+        .map(([x, c]) => ({ key: '#' + x, icon: <Hash />, label: '#' + x, hint: `${c}`, group: 'Tags', run: () => onTag(x) }));
+    }
+    const found = term ? search(notes, q) : notes.filter((n) => !n.trashed && !n.archived).sort((a, b) => b.updatedAt - a.updatedAt);
+    return [
+      ...(term ? cmds.slice(0, 4) : cmds),
+      ...found.slice(0, 30).map((n) => ({
+        key: n.id, icon: n.kind === 'task' ? <ListChecks /> : n.kind === 'journal' ? <BookOpen /> : <FileText />,
+        label: noteTitle(n), hint: relLabel(n.updatedAt), group: term ? 'Items' : 'Recent', run: () => onOpen(n.id),
+      })),
+    ];
+  }, [q, mode, notes, commands, onOpen, onTag]);
   useEffect(() => setI(0), [q]);
   let lastGroup = '';
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="palette" role="dialog" aria-label="Command menu" onMouseDown={(e) => e.stopPropagation()}>
         <label className="pal-input"><Search />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jump to anything or run a command…" aria-label="Command menu"
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jump to anything · > commands · # tags" aria-label="Command menu"
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
               else if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(items.length - 1, x + 1)); }
