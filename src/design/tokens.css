@@ -92,6 +92,7 @@
   --wb-notifications-background: #F3F3F3;
   --wb-editor-inactive-selection-background: #E5EBF1;
   --wb-list-focus-outline: #0090F1;
+  --wb-foreground: #616161;
   --syn-comment: #008000;
   --syn-string: #A31515;
   --syn-keyword: #0000FF;
@@ -162,6 +163,7 @@
     --wb-notifications-background: #252526;
     --wb-editor-inactive-selection-background: #3A3D41;
     --wb-list-focus-outline: #007FD4;
+    --wb-foreground: #CCCCCC;
     --syn-comment: #6A9955;
     --syn-string: #CE9178;
     --syn-keyword: #569CD6;
@@ -232,6 +234,7 @@
   --wb-notifications-background: #252526;
   --wb-editor-inactive-selection-background: #3A3D41;
   --wb-list-focus-outline: #007FD4;
+  --wb-foreground: #CCCCCC;
   --syn-comment: #6A9955;
   --syn-string: #CE9178;
   --syn-keyword: #569CD6;
@@ -257,7 +260,7 @@
   --bg-toast: var(--wb-activity-bar-background);
   --fg-toast: var(--wb-activity-bar-foreground);
   --fg-default: var(--wb-editor-foreground);
-  --fg-muted: var(--wb-description-foreground);
+  --fg-muted: var(--wb-foreground);
   --fg-placeholder: var(--wb-input-placeholder-foreground);
   --fg-link: var(--wb-text-link-foreground);
   --fg-error: var(--wb-error-foreground);
@@ -267,7 +270,7 @@
   --border-control: var(--wb-checkbox-border);
   --accent: var(--wb-status-bar-background);
   --accent-hover: var(--wb-button-hover-background);
-  --danger: var(--wb-editor-error-foreground);
+  --danger: var(--wb-error-foreground);
   --warning: var(--wb-editor-warning-foreground);
   --record: var(--wb-terminal-ansi-red);
   --scrollbar: var(--wb-scrollbar-slider-background);
@@ -289,8 +292,8 @@
   --avatar-c: var(--syn-control);
   --avatar-d: var(--syn-number);
   --mood-1: var(--syn-comment);
-  --mood-2: var(--syn-number);
-  --mood-3: var(--syn-function);
+  --mood-2: var(--syn-type);
+  --mood-3: var(--syn-keyword);
   --mood-4: var(--wb-editor-warning-foreground);
   --mood-5: var(--syn-string);
   --kind-due: var(--wb-editor-warning-foreground);

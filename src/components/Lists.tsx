@@ -5,6 +5,7 @@ import { folderPath } from '../lib/groups';
 import { FolderRows, GroupedList, SortMenu, newFolder, useSort } from './Folders';
 import { clearRecentSearches, recentSearches, rememberSearch, search } from '../lib/search';
 import { tagCounts } from '../lib/tags';
+import { useIncremental } from '../lib/useIncremental';
 import type { Note } from '../lib/types';
 import { createNote } from '../lib/store';
 import { go } from '../lib/router';
@@ -96,6 +97,7 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
   const full = `${q} ${chip}`.trim();
   const folders = useStore((st) => st.folders);
   const results = useMemo(() => search(notes, full, { folderName: (id) => folderPath(id, folders) || undefined }), [notes, full, folders]);
+  const { shown, sentinel } = useIncremental(results);
   const tags = useMemo(() => tagCounts(notes).slice(0, 12), [notes]);
   const typingTag = /(^|\s)#([^\s]*)$/.exec(q);
   const tagSuggest = typingTag ? tagCounts(notes).filter(([t]) => t.startsWith(typingTag[2].toLowerCase())).slice(0, 6) : [];
@@ -141,7 +143,8 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
           </div>
         )}
         {full && results.length > 0 && <div className="result-count">{results.length} result{results.length > 1 ? 's' : ''}</div>}
-        {full && results.map((n) => <EntryCard key={n.id} n={n} compact query={q} onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
+        {full && shown.map((n) => <EntryCard key={n.id} n={n} compact query={q} onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
+        {full && sentinel}
         {full && !results.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
       </div>
     </section>

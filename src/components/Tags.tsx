@@ -6,6 +6,7 @@ import { back, go } from '../lib/router';
 import { toast } from '../lib/ui';
 import { allTags, isUnder, normTag, removeTag, renameTag, tagCounts, tagTree } from '../lib/tags';
 import { EntryCard } from './EntryCard';
+import { useIncremental } from '../lib/useIncremental';
 import { Header } from './Header';
 
 /** Apply an edit to every note it touches, as one undoable step. */
@@ -52,6 +53,7 @@ export function TagView({ notes, tag }: { notes: Note[]; tag: string }) {
   const [menu, setMenu] = useState(false);
   const items = useMemo(() => notes.filter((n) => !n.trashed && !n.archived && allTags(n).some((x) => isUnder(x, t))).sort((a, b) => b.createdAt - a.createdAt), [notes, t]);
   const children = useMemo(() => tagCounts(notes).filter(([x]) => x.startsWith(t + '/')), [notes, t]);
+  const { shown, sentinel } = useIncremental(items);
   const parent = t.includes('/') ? t.slice(0, t.lastIndexOf('/')) : null;
 
   function rename() {
@@ -88,7 +90,8 @@ export function TagView({ notes, tag }: { notes: Note[]; tag: string }) {
         </nav>
       )}
       <div className="feed-list">
-        {items.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => go({ name: 'item', id: n.id })} />)}
+        {shown.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => go({ name: 'item', id: n.id })} />)}
+        {sentinel}
         {!items.length && <div className="empty"><Hash /><h2>Nothing tagged #{t}</h2><p>Add the tag to an entry or note, or type #{t} in its text.</p></div>}
       </div>
     </section>

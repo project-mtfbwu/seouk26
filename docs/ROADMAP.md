@@ -1,5 +1,9 @@
 # seouk26 roadmap: closing the gaps with PrivacyNotes
 
+**Status: phases 1–5 done and deployed.** Plans per phase are in `docs/plan/`.
+Checks: `npm test` (unit), `npm run test:features` (per-phase browser checks),
+`npm run test:e2e` (original end-to-end), `npm run test:a11y` (axe-core, every screen).
+
 Four feature phases and one hardening phase. Each phase runs the same loop and
 does not start until the previous one is green and deployed.
 

@@ -5,6 +5,7 @@ import type { Attachment, Note } from '../lib/types';
 import { dayKey, dayLabel } from '../lib/format';
 import { go, type Route } from '../lib/router';
 import { toast } from '../lib/ui';
+import { useIncremental } from '../lib/useIncremental';
 import { Composer } from './Composer';
 import { EntryCard } from './EntryCard';
 import { Header } from './Header';
@@ -24,6 +25,8 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
       || (filter === 'video' && n.attachments.some((a) => a.kind === 'video')))
     .sort((a, b) => b.createdAt - a.createdAt), [notes, filter]);
 
+  const timeline = useMemo(() => (filter === 'all' ? entries.filter((n) => !n.pinned) : entries), [entries, filter]);
+  const { shown, sentinel } = useIncremental(timeline);
   return (
     <section className="view feed">
       <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} />
@@ -55,7 +58,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
             <EntryCard n={n} onOpen={() => go({ name: 'item', id: n.id })} />
           </div>
         ))}
-        {(filter === 'all' ? entries.filter((n) => !n.pinned) : entries).map((n, i, list) => {
+        {shown.map((n, i, list) => {
           const k = dayKey(n.createdAt);
           const prev = list[i - 1], next = list[i + 1];
           const newDay = !prev || dayKey(prev.createdAt) !== k;
@@ -67,6 +70,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
             </Fragment>
           );
         })}
+        {sentinel}
       </div>
     </section>
   );

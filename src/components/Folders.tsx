@@ -6,6 +6,7 @@ import { back, go } from '../lib/router';
 import { toast } from '../lib/ui';
 import { SORT_LABEL, flatTree, folderAndBelow, folderPath, folderTree, groupNotes, inFolder, type SortKey } from '../lib/groups';
 import { EntryCard } from './EntryCard';
+import { useIncremental } from '../lib/useIncremental';
 import { Header } from './Header';
 
 // ---- list sort, kept on this device ------------------------------------------------
@@ -36,7 +37,13 @@ export function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: So
 
 /** Apple Notes: sections with small grey headers. */
 export function GroupedList({ notes, sort }: { notes: Note[]; sort: SortKey }) {
-  const groups = useMemo(() => groupNotes(notes, sort), [notes, sort]);
+  const all = useMemo(() => groupNotes(notes, sort), [notes, sort]);
+  const flat = useMemo(() => all.flatMap((g) => g.items), [all]);
+  const { shown, sentinel } = useIncremental(flat);
+  const groups = useMemo(() => {
+    let left = shown.length;
+    return all.map((g) => { const items = g.items.slice(0, Math.max(0, left)); left -= g.items.length; return { ...g, items }; }).filter((g) => g.items.length);
+  }, [all, shown.length]);
   return (
     <>
       {groups.map((g) => (
@@ -45,6 +52,7 @@ export function GroupedList({ notes, sort }: { notes: Note[]; sort: SortKey }) {
           {g.items.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => go({ name: 'item', id: n.id })} />)}
         </section>
       ))}
+      {sentinel}
     </>
   );
 }

@@ -343,6 +343,100 @@ async function seed(page) {
     ok((await folders()).length === 0 && after && !after.folderId && !after.trashed, 'folders: delete removes folders, keeps the note unfiled');
   }
 
+  if (run(5)) {
+    const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    // --- sync of the new data to a second device ---
+    const due = ymd(Date.now() + 4 * DAY);
+    const travelId = await page.evaluate((due) => {
+      const { createFolder, createNote } = window.__sk;
+      const f = createFolder('Travel');
+      createNote('note', { title: 'Lisbon plan', body: 'pastel de nata #trip/portugal', folderId: f.id, date: due, pinned: true,
+        tasks: [{ id: 'x1', text: 'book tram tour', done: false, due }] });
+      return f.id;
+    }, due);
+    await page.evaluate(() => window.__sk.syncNow());
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.__sk.syncNow());
+    const phrase = await page.evaluate(() => localStorage.getItem('sk:phrase'));
+    const d2 = await fresh(browser, { colorScheme: 'dark' });
+    d2.page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(phrase) : d.accept()));
+    await d2.page.goto(URL + '#/settings');
+    await d2.page.locator('.ios-row', { hasText: 'Open another vault' }).click();
+    await d2.page.waitForFunction((id) => window.__sk.getState().folders.some((f) => f.id === id), travelId, { timeout: 20000 });
+    const n2 = await d2.page.evaluate(() => window.__sk.getState().notes.find((n) => n.title === 'Lisbon plan'));
+    ok(n2 && n2.folderId === travelId && n2.date === due && n2.pinned && n2.tasks[0].due === due, 'sync: folder, date, pin and due date arrive on device 2');
+    await d2.page.goto(URL + `#/calendar?d=${due}`);
+    await d2.page.waitForTimeout(300);
+    ok(await d2.page.locator('.cal-agenda .post', { hasText: 'Lisbon plan' }).isVisible() && await d2.page.locator('.due-row', { hasText: 'book tram tour' }).isVisible(), 'sync: device 2 calendar shows the dated note and reminder');
+    await shot(d2.page, 'p5-dark-calendar');
+    await d2.page.goto(URL + '#/notes');
+    await d2.page.waitForTimeout(300);
+    await shot(d2.page, 'p5-dark-notes');
+    await d2.page.goto(URL + '#/tag/trip');
+    await d2.page.waitForTimeout(300);
+    ok(await d2.page.locator('.post', { hasText: 'Lisbon plan' }).isVisible(), 'sync: nested inline tag works on device 2');
+    await d2.ctx.close();
+
+    // --- the server holds no readable text of any new feature ---
+    const files = [];
+    const walk = (dir) => { if (!fs.existsSync(dir)) return; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = `${dir}/${e.name}`; if (e.isDirectory()) walk(p); else files.push(p); } };
+    walk('.wrangler/state');
+    const blob = Buffer.concat(files.map((f) => fs.readFileSync(f)));
+    const leaks = ['Lisbon', 'Travel', 'pastel de nata', 'trip/portugal', 'book tram tour', due, 'Clients', 'Kitchen fixes', 'folderId', 'pinned', 'archived'].filter((w) => blob.includes(Buffer.from(w)));
+    ok(files.length > 0 && leaks.length === 0, `server storage: no plaintext of titles, folders, tags, dates or field names (${files.length} files${leaks.length ? `, leaked: ${leaks}` : ''})`);
+
+    // --- 2,000 items ---
+    const big = await fresh(browser);
+    const seeded = await big.page.evaluate((DAY) => {
+      const { createNote, createFolder } = window.__sk;
+      const words = ['river', 'coffee', 'meeting', 'calm', 'run', 'garden', 'book', 'train', 'rain', 'family', 'idea', 'budget'];
+      const fs = Array.from({ length: 12 }, (_, i) => createFolder('Folder ' + i));
+      const t0 = performance.now();
+      for (let i = 0; i < 2000; i++) {
+        const w = (k) => words[(i * 7 + k * 3) % words.length];
+        createNote(i % 3 === 0 ? 'journal' : i % 3 === 1 ? 'note' : 'task', {
+          title: i % 3 ? `${w(1)} ${w(2)} ${i}` : '', body: `${w(0)} ${w(3)} ${w(4)} #${w(5)} `.repeat(6),
+          createdAt: Date.now() - (i % 400) * DAY, mood: i % 3 === 0 ? ['😄', '🙂', '😐', '😕', '😢'][i % 5] : undefined,
+          folderId: i % 5 === 0 ? fs[i % 12].id : undefined,
+          tasks: i % 3 === 2 ? [{ id: 'a' + i, text: `${w(6)} task`, done: i % 2 === 0, due: undefined }] : [],
+        });
+      }
+      return performance.now() - t0;
+    }, DAY);
+    console.log(`  (seeded 2,000 items in ${Math.round(seeded)} ms)`);
+    const searchMs = await big.page.evaluate(() => {
+      const notes = window.__sk.getState().notes;
+      const qs = ['r', 'ri', 'riv', 'rive', 'river', 'river c', 'river co', 'river cof', 'river coffee', '#garden', 'is:task budget'];
+      const t0 = performance.now();
+      for (const q of qs) window.__sk.search(notes, q);
+      return (performance.now() - t0) / qs.length;
+    });
+    ok(searchMs < 50, `perf: search over 2,000 items ${searchMs.toFixed(1)} ms per keystroke (< 50)`);
+    const time = async (hash, sel) => {
+      await big.page.goto(URL + '#/settings');
+      await big.page.waitForTimeout(200);
+      const t0 = Date.now();
+      await big.page.goto(URL + hash);
+      await big.page.locator(sel).first().waitFor();
+      return Date.now() - t0;
+    };
+    const tNotes = await time('#/notes', '.feed-list .post');
+    const tFeed = await time('#/', '.feed-list .post');
+    const tCal = await time('#/calendar', '.cal-day');
+    const tYear = await time('#/calendar/year', '.px');
+    ok(tNotes < 1500 && tFeed < 1500 && tCal < 800 && tYear < 800, `perf: screens open with 2,000 items · Notes ${tNotes} ms · Journal ${tFeed} ms · Month ${tCal} ms · Year ${tYear} ms`);
+    await big.page.goto(URL + '#/notes');
+    await big.page.locator('.feed-list .post').first().waitFor();
+    const first = await big.page.locator('.feed-list .post').count();
+    for (let i = 0; i < 4; i++) { await big.page.mouse.wheel(0, 20000); await big.page.waitForTimeout(250); }
+    const later = await big.page.locator('.feed-list .post').count();
+    ok(first <= 60 && later > first, `perf: long lists load more on scroll (${first} → ${later})`);
+    await big.page.goto(URL + '#/calendar/year');
+    await big.page.waitForTimeout(300);
+    await shot(big.page, 'p5-year-full');
+    await big.ctx.close();
+  }
+
   // PHASES
 
   await browser.close();

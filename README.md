@@ -37,8 +37,12 @@ Each feature copies the interaction design of the app that does it best. See [do
 - **Voice notes (WhatsApp).** The mic morphs to send. Hold to record and release to send. Slide ← to cancel (the mic drops into a bin). Slide ↑ to lock, then pause/resume and send. Playback has a scrub dot that is green when unplayed and blue once played, a speed pill, and one clip at a time.
 - **Video journals (Instagram/Snapchat camera).** Progress-ring shutter, flip camera, looping review, Retake / Save. Capped at 5 minutes.
 - **Tasks (Apple Reminders)** and **Notes (Apple Notes)**, with stars, tags, trash with Undo, and delete forever (which erases the media too).
-- **Search (X Explore)** runs locally over decrypted data. **⌘K palette** (Linear/Raycast).
+- **Search (X Explore)** runs locally over decrypted data: every word in any order, accents ignored, `"exact phrase"`, `-exclude`, `#tag`, `in:folder`, `is:voice|video|journal|note|task|open|done|starred|archived`; ranked, every hit highlighted; kind chips and recent searches. **⌘K palette** (Linear/Raycast) with `>` commands, `#` tags, `/` folders.
+- **Tags (Bear).** `#tags` typed anywhere become links; nested with `/`; Tags screen with counts; rename or delete a tag across the vault with Undo.
+- **Calendar (Google/Apple Calendar, Daylio).** Month grid with each day's mood and dots; the day's items underneath; add a backdated journal entry, a note or a task list to any day; dates on notes and lists, due dates on reminders; Upcoming with Overdue; a year in pixels of your moods.
+- **Folders, pin, archive (Apple Notes).** Folders with one sub-level (stored as encrypted rows, indistinguishable from notes on the server); Move to folder; Pinned section; Archive keeps items out of every list; lists in Today / Yesterday / Previous 7 Days / … sections, sorted by edited, created or title.
 - **No sign-up (for now).** The first visit creates a vault on the device and opens straight into the journal. The recovery phrase is in Settings → Security; "Open another vault" there takes a phrase from another device. A proper login screen is planned.
+- **Big vaults.** Lists load as you scroll; search stays under 10 ms per keystroke with 2,000 items.
 - **PWA.** Installable, with an offline app shell (service worker), offline editing synced later, home-screen shortcuts, a Web Share Target (share text into the journal), and iOS home-screen support.
 
 ## What Cloudflare stores
@@ -74,12 +78,14 @@ phrase (BIP-39)
 This code has **not been independently audited**. These trade-offs are worth knowing:
 
 1. **The phrase is kept in `localStorage`**, readable by anyone with access to that browser profile, and there is no lock screen. Clearing site data without noting the phrase loses the vault. PrivacyNotes seals it under a PIN; the planned login should do the same.
-2. **The server sees metadata:** how many items you have, their sizes, when they change, your IP, and your public key.
+2. **The server sees metadata:** how many items you have (folders count as items), their sizes, when they change, your IP, and your public key.
 3. **Conflict resolution is last-writer-wins per item.** Editing the same note on two offline devices keeps the later save.
 4. **Replay window.** A captured request can be replayed for up to 5 minutes. Writes are idempotent or last-writer-wins, so the effect is limited, but this is not a nonce-based scheme.
 5. **Size limits.** Workers accept request bodies up to 100 MB on the Free and Pro plans. Uploads are capped at 95 MB, and video records at about 1.6 Mbit/s for at most 5 minutes (about 62 MB). Longer videos would need R2 multipart uploads.
 6. **Text editing is plain text** (no rich-text/Markdown editor yet).
-7. **iOS** has no install prompt or Web Share Target for PWAs; install from Safari with Share → Add to Home Screen.
+7. **Bulk edits are per item.** Renaming a tag or deleting a folder rewrites each affected item; an offline device that edits one of those items at the same time keeps whichever save is later.
+8. **Calendar days are local dates.** A date you pick is stored as `YYYY-MM-DD` and stays on that day in any time zone; a journal entry's day follows the device's time zone.
+9. **iOS** has no install prompt or Web Share Target for PWAs; install from Safari with Share → Add to Home Screen.
 
 ## Design tokens
 

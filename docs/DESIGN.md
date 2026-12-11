@@ -14,7 +14,15 @@ seouk26 borrows **interaction patterns** (layout, gestures, motion) from the app
 | Video in the feed | **X** | 16:9, radius 16, hairline border, centred play button, duration chip bottom-left; tap to decrypt and play inline | `VideoMedia.tsx` |
 | Task lists | **Apple Reminders** | Grid of list tiles (progress ring + open count) · round checkbox fills and pops a tick · completed rows linger, then collapse · inline "New Reminder" · "Show completed (n)" | `Lists.tsx`, `ItemDetail.tsx` |
 | Notes | **Apple Notes / Bear** | Full-bleed 28/800 title, chrome-less body, recordings below, tags as chips | `ItemDetail.tsx` |
-| Search | **X Explore** | Pill search in the header, "Your tags" list like trends, compact result cards with highlights. Runs locally on decrypted data | `Lists.tsx` |
+| Search | **X Explore** | Pill search in the header, kind chips, recent searches, "Your tags" list like trends, result count, compact cards with every hit highlighted and the clamped text starting near the first hit. Runs locally on decrypted data | `Lists.tsx`, `lib/search.ts` |
+| Tags | **Bear** + **X hashtags** | `#tag` in text renders as a link; nested `a/b`; tag screen like an X hashtag page with child-tag chips; rename/delete with Undo | `Tags.tsx`, `RichText.tsx`, `lib/tags.ts` |
+| Calendar month | **Google Calendar / Apple Calendar** | Month title with ‹ › and Today, locale week start, selected day filled, today in accent, mood + coloured dots per day, swipe between months, arrow-key navigation, the day's agenda underneath with an Add menu | `Calendar.tsx`, `lib/calendar.ts` |
+| Upcoming | **Google Calendar** Schedule | Overdue first (amber), then day sections; reminders tick in place | `Calendar.tsx` |
+| Year | **Daylio** year in pixels | 12 × 31 squares coloured by mood, legend, tap a day to open it | `Calendar.tsx` |
+| Dates on items | **Apple Reminders** | Date chip under the title opens the native picker; per-reminder due chip ("Tomorrow", "Sun, Dec 13"), amber when overdue | `ItemDetail.tsx` |
+| Folders, pin, archive | **Apple Notes** | Folders section with yellow folder icons and counts, one sub-level, "Move to folder" sheet, Pinned section, date sections (Today, Yesterday, Previous 7 Days, Previous 30 Days, months, years), sort menu | `Folders.tsx`, `lib/groups.ts` |
+| Pinned journal entry | **X** pinned post | "📌 Pinned" label above the entry at the top of the timeline | `Feed.tsx` |
+| Long lists | **X** | Render 60, load more as you near the end | `lib/useIncremental.tsx` |
 | Create menu | **Threads** "+" sheet | Bottom sheet with a grabber on phones, centred card on desktop | `Shell.tsx` |
 | Quick open | **Linear / Raycast** ⌘K | One box for items and commands, grouped, keyboard first | `Palette.tsx` |
 | Settings | **iOS Settings** | Grouped inset cards, coloured icon tiles, inset separators, footers, iOS switch and segmented control | `Settings.tsx` |

@@ -79,9 +79,9 @@ function MonthView({ idx, selected }: { idx: Map<string, DayItem[]>; selected: s
               return (
                 <button key={c.day} role="gridcell" data-day={c.day} tabIndex={c.day === selected ? 0 : -1}
                   className={`cal-day ${c.inMonth ? '' : 'out'} ${c.day === t ? 'today' : ''} ${c.day === selected ? 'sel' : ''}`}
-                  aria-selected={c.day === selected} aria-label={`${dayTitle(c.day)}${its ? `, ${its.length} item${its.length > 1 ? 's' : ''}` : ''}${mood ? `, mood ${mood}` : ''}`}
-                  onClick={() => pick(c.day)}>
+                  aria-selected={c.day === selected} onClick={() => pick(c.day)}>
                   <span className="cal-num">{parseYmd(c.day).getDate()}</span>
+                  <span className="sr-only">{`, ${dayTitle(c.day)}${its ? `, ${its.length} item${its.length > 1 ? 's' : ''}` : ''}${mood ? `, mood ${mood}` : ''}`}</span>
                   {mood ? <span className="cal-mood" aria-hidden>{mood}</span> : <span className="cal-mood" aria-hidden />}
                   <span className="cal-dots" aria-hidden>
                     {(['journal', 'note', 'task', 'due'] as const).filter((k) => kinds.has(k)).map((k) => <i key={k} className={`dot-${k}`} />)}

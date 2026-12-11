@@ -48,7 +48,20 @@ const publish = () => {
   emit({ notes: all.filter((n) => !isFolder(n)), folders: all.filter(isFolder), pendingUploads: pendingBlobs.size });
 };
 
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
+/** Coalesce bursts of saves (typing, bulk tag edits) into one IndexedDB write. */
+function schedulePersist() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => { persistTimer = undefined; void persist(); }, 200);
+}
+function flushPersist() { if (persistTimer && state.keys) { clearTimeout(persistTimer); persistTimer = undefined; void persist(); } }
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPersist);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPersist(); });
+}
+
 async function persist() {
+  if (persistTimer) { clearTimeout(persistTimer); persistTimer = undefined; }
   await Promise.all([
     set(k('rows'), rows, idb), set(k('dirty'), [...dirty], idb),
     set(k('pending'), [...pendingBlobs], idb), set(k('seq'), lastSeq, idb),
@@ -78,6 +91,7 @@ export async function resume() {
 }
 
 function clearSession() {
+  flushPersist(); // write this vault's pending changes under its own key before forgetting them
   sessionStorage.removeItem(PHRASE_KEY);
   localStorage.removeItem(PHRASE_KEY);
   mediaUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -123,7 +137,7 @@ export function save(note: Note) {
   rows[n.id] = { id: n.id, ...seal(state.keys!.notesKey, n.id, n), deleted: 0, updated_at: n.updatedAt };
   dirty.add(n.id);
   publish();
-  void persist();
+  schedulePersist();
   scheduleSync();
   return n;
 }
