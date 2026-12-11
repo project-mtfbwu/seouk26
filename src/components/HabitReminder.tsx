@@ -59,7 +59,7 @@ export function PushDevice() {
           finally { setBusy(false); }
         }}>Send a test</button>
       )}
-      <p className="muted small">The server learns only reminder times, never habit names.</p>
+      <p className="muted small">The server learns only reminder times, never what the reminder says.</p>
     </div>
   );
 }

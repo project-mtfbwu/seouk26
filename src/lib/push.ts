@@ -11,6 +11,7 @@ import { utf8ToBytes } from '@noble/hashes/utils.js';
 import { api } from './api';
 import { getState, onStoreChange } from './store';
 import { minutesOf } from './habits';
+import { fmtTime, taskSchedule } from './tasks';
 
 const labelsDb = typeof indexedDB !== 'undefined' ? createStore('seouk26-push', 'kv') : (undefined as never);
 
@@ -81,11 +82,19 @@ export async function syncSchedule(force = false) {
   const items = scheduleFor(habits, reminderId);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   // names for the notifications: kept on this device only
-  const labels: Record<string, { title: string; body: string }> = {};
+  const labels: Record<string, { title: string; body: string; url?: string }> = {};
   for (const h of habits) if (h.remind?.on) {
     const after = h.after?.habitId ? habits.find((x) => x.id === h.after!.habitId)?.title : h.after?.text;
     labels[reminderId(h.id)] = { title: `${h.icon} ${h.title}`, body: [h.remind.before ? `In ${h.remind.before} min` : 'Now', minutesOf(h) ? `${minutesOf(h)} min` : '', after ? `after ${after}` : ''].filter(Boolean).join(' · ') };
   }
+  // task reminders: one-shot, keyed by list, task and due moment, so a changed time gets a fresh id
+  const tasks = taskSchedule(st.notes.filter((n) => n.kind === 'task'), reminderId);
+  for (const x of tasks) labels[x.rid] = {
+    title: x.t.text || 'Task', url: `/#/task/${x.list.id}/${x.t.id}`,
+    body: [x.t.notify ? `Due ${fmtTime(x.t.time!)}` : 'Due now', x.list.title.trim() || 'My Tasks'].join(' · '),
+  };
+  items.push(...tasks.map(({ rid, minute, days, every, start }) => ({ rid, minute, days, every, start })));
+  items.sort((a, b) => a.rid.localeCompare(b.rid));
   await set('labels', labels, labelsDb).catch(() => undefined);
   const payload = JSON.stringify({ tz, items });
   const last = localStorage.getItem(LAST());
@@ -97,14 +106,14 @@ export async function syncSchedule(force = false) {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-let lastHabits: unknown;
-/** Keep the server schedule in step with the habits, from any device. */
+let lastHabits: unknown, lastNotes: unknown;
+/** Keep the server schedule in step with habits and tasks, from any device. */
 export function startPushSync() {
   void refreshPushStatus().catch(() => undefined);
   onStoreChange(() => {
-    const h = getState().habits;
-    if (h === lastHabits) return;
-    lastHabits = h;
+    const { habits, notes } = getState();
+    if (habits === lastHabits && notes === lastNotes) return;
+    lastHabits = habits; lastNotes = notes;
     clearTimeout(timer);
     timer = setTimeout(() => void syncSchedule(), 1500);
   });

@@ -1,0 +1,56 @@
+// App-wide UX pass: every main screen on a phone, light and dark, through tests/ux.cjs.
+// Run at the end of every phase: node tests/uxpass.cjs [screenshot-dir]
+const { chromium, devices } = require('playwright');
+const fs = require('fs');
+const { uxCheck } = require('./ux.cjs');
+const URL = process.env.SK_URL || 'http://127.0.0.1:8787/';
+const OUT = process.argv[2] || 'test-results/uxpass';
+fs.mkdirSync(OUT, { recursive: true });
+
+const SCREENS = [
+  ['journal', '#/', '.feed', []],
+  ['habits', '#/habits', '.hb-card', ['.fab']],
+  ['habit editor', '#/habit-edit/new', '.hb-form', ['.hdr .pill-btn']],
+  ['habit editor, bottom', '#/habit-edit/new', '.hb-form', ['.hb-form .pill-btn.big'], 'bottom'],
+  ['habit detail', 'HABIT', '.hb-hero, .hb-stats', []],
+  ['calendar', '#/calendar', '.cal-day', []],
+  ['ask', '#/ask', '.ins-card', []],
+  ['notes', '#/notes', '.view', ['.fab']],
+  ['tasks', '#/tasks', '.tasks-v', ['.tk-fab']],
+  ['search', '#/search', '.search-pill', []],
+  ['settings', '#/settings', '.view', []],
+];
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'chromium' });
+  let total = 0;
+  for (const scheme of ['light', 'dark']) {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: scheme });
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => { total++; console.log('✗ page error:', e.message); });
+    await p.addInitScript((scheme) => { localStorage.setItem('sk:test', '1'); localStorage.setItem('sk:theme', scheme); }, scheme);
+    await p.goto(URL);
+    await p.waitForFunction(() => window.__sk && window.__sk.getState().keys && window.__sk.getState().ready);
+    await p.waitForFunction(() => window.__sk.getState().habits.length > 0, null, { timeout: 8000 }).catch(() => p.evaluate(() => window.__sk.habits.seedStarterHabits()));
+    await p.waitForFunction(() => window.__sk.getState().habits.length > 0, null, { timeout: 8000 });
+    await p.evaluate(() => {
+      const s = window.__sk;
+      s.createNote('journal', { body: 'Walked to the market #errands' });
+      s.createNote('note', { title: 'Ideas', body: 'Short list of ideas' });
+      s.createNote('task', { title: 'My Tasks', tasks: [{ id: 't1', text: 'Book flights', done: false, due: new Date().toISOString().slice(0, 10), time: '18:00', notify: 0 }, { id: 't2', text: 'Water plants', done: false, starred: true }] });
+    });
+    const habitId = await p.evaluate(() => window.__sk.getState().habits[0].id);
+    for (const [name, hash, wait, primary, where] of SCREENS) {
+      await p.evaluate((h) => { location.hash = h; }, hash === 'HABIT' ? `#/habit/${habitId}` : hash);
+      await p.waitForSelector(wait, { timeout: 10000 });
+      await p.waitForTimeout(400);
+      if (where === 'bottom') { await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(300); }
+      total += (await uxCheck(p, `${name} (${scheme})`, { primary })).length;
+      await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
+    }
+    await ctx.close();
+  }
+  await browser.close();
+  console.log(total ? `\n${total} UX issue(s)` : '\nUX pass: no issues');
+  process.exit(total ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

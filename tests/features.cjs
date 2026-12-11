@@ -199,15 +199,13 @@ async function seed(page) {
     ok(!(await state(ids.cafe)).date, 'detail: clearing the date removes it');
 
     // reminder due dates → Upcoming / Overdue, tick from calendar
-    await page.goto(URL + `#/item/${ids.tasks}`);
-    const dues = page.getByLabel('Due date');
-    await dues.first().fill(ymd(Date.now() - 1 * DAY));
-    await page.getByLabel('New reminder').fill('book dentist');
-    await page.getByLabel('New reminder').press('Enter');
-    await page.waitForTimeout(150);
     const soon = ymd(Date.now() + 2 * DAY);
-    await page.getByLabel('Due date').nth(1).fill(soon);
-    await page.waitForTimeout(300);
+    await page.evaluate(({ id, past, soon }) => {
+      const n = window.__sk.getState().notes.find((x) => x.id === id);
+      window.__sk.save({ ...n, tasks: [{ ...n.tasks[0], due: past }, ...n.tasks.slice(1), { id: 't9', text: 'book dentist', done: false, due: soon }] });
+    }, { id: ids.tasks, past: ymd(Date.now() - 1 * DAY), soon });
+    await page.goto(URL + `#/tasks/${ids.tasks}`);
+    await page.locator('.tk-title', { hasText: 'book dentist' }).waitFor();
     await shot(page, 'p3-reminders');
     await page.goto(URL + '#/calendar/upcoming');
     await page.waitForTimeout(200);

@@ -9,7 +9,8 @@ import { dismissToast, toast, useToasts } from '../lib/ui';
 import { Avatar } from './Avatar';
 import { Feed } from './Feed';
 import { ItemDetail } from './ItemDetail';
-import { NotesView, SearchView, TasksView } from './Lists';
+import { NotesView, SearchView } from './Lists';
+import { TaskDetail, TasksView } from './Tasks';
 import { Settings } from './Settings';
 import { TagView, TagsView } from './Tags';
 import { CalendarView } from './Calendar';
@@ -51,12 +52,12 @@ export function Shell({ shareText }: { shareText?: string }) {
   const byId = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes]);
 
   const recordVideo = useCallback((cb: (a: Attachment) => void) => setVideo(() => cb), []);
-  const newItem = useCallback((kind: 'note' | 'task' | 'journal') => go({ name: 'item', id: createNote(kind).id }), []);
+  const newItem = useCallback((kind: 'note' | 'task' | 'journal') => kind === 'task' ? (sessionStorage.setItem('sk:tasks-add', '1'), go({ name: 'tasks' })) : go({ name: 'item', id: createNote(kind).id }), []);
   const newVideo = useCallback(() => { go({ name: 'journal' }); recordVideo((a) => { createNote('journal', { attachments: [a] }); toast('Video saved · encrypted'); }); }, [recordVideo]);
 
   const commands: Command[] = useMemo(() => [
     { id: 'n', label: 'New note', icon: <FileText />, keys: 'Alt N', run: () => newItem('note') },
-    { id: 't', label: 'New task list', icon: <ListChecks />, run: () => newItem('task') },
+    { id: 't', label: 'New task', icon: <ListChecks />, run: () => newItem('task') },
     { id: 'j', label: 'New journal entry', icon: <PenSquare />, run: () => newItem('journal') },
     { id: 'v', label: 'Record video journal', icon: <Camera />, run: newVideo },
     { id: 'gj', label: 'Go to Journal', icon: <BookOpen />, keys: 'Alt J', run: () => go({ name: 'journal' }) },
@@ -85,8 +86,11 @@ export function Shell({ shareText }: { shareText?: string }) {
   const item = route.name === 'item' ? byId.get(route.id) : undefined;
   const loading = useStore((s) => s.loading);
   useEffect(() => { if (route.name === 'item' && notes.length && !item && !loading) go({ name: 'journal' }, true); }, [route, item, notes.length, loading]);
-  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name === 'habit' || route.name === 'habit-edit' ? 'habits' : route.name;
+  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name === 'habit' || route.name === 'habit-edit' ? 'habits' : route.name === 'task' ? 'tasks' : route.name;
   const activeTab = active === 'tags' ? 'search' : active;
+  // a new screen starts at the top (the back gesture restores the list it came from via the browser)
+  const screenKey = location.hash.split('?')[0];
+  useEffect(() => { window.scrollTo(0, 0); }, [screenKey]);
   useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
 
   const syncChip = sync === 'syncing' ? <><Loader2 className="spin" /> Syncing</>
@@ -111,10 +115,11 @@ export function Shell({ shareText }: { shareText?: string }) {
         </button>
       </nav>
 
-      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name === 'habit' || route.name === 'habit-edit' ? `${route.name}:${route.id}` : route.name}>
+      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name === 'habit' || route.name === 'habit-edit' ? `${route.name}:${route.id}` : route.name === 'task' ? `task:${route.id}` : route.name}>
         {route.name === 'journal' && <Feed notes={notes} filter={route.filter} onRecordVideo={recordVideo} shareText={shareText} />}
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
-        {route.name === 'tasks' && <TasksView notes={notes} />}
+        {route.name === 'tasks' && <TasksView notes={notes} list={route.list} />}
+        {route.name === 'task' && <TaskDetail notes={notes} listId={route.list} id={route.id} />}
         {route.name === 'ask' && <AskView notes={notes} />}
         {route.name === 'habits' && <HabitStackView day={route.day} />}
         {route.name === 'habit' && <HabitDetail id={route.id} />}
@@ -125,13 +130,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'folder' && <FolderView notes={notes} id={route.id} />}
         {route.name === 'calendar' && <CalendarView notes={notes} view={route.view} day={route.day} />}
         {route.name === 'tag' && <TagView notes={notes} tag={route.tag} />}
-        {item && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
+        {item && item.kind === 'task' && <TasksView notes={notes} list={item.id} />}
+        {item && item.kind !== 'task' && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
       </main>
 
       <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
       {route.name === 'habits' && <button className="fab" onClick={() => go({ name: 'habit-edit', id: 'new' })} aria-label="New habit"><Plus /></button>}
-      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit'].includes(route.name) && (
+      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit', 'tasks', 'task'].includes(route.name) && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">
@@ -148,7 +154,7 @@ export function Shell({ shareText }: { shareText?: string }) {
             <button onClick={() => { setSheet(false); go({ name: 'journal' }); toast('Hold the mic button to record'); }}><span className="s-ico v"><Mic /></span><b>Voice note</b><small>Hold to record, release to send</small></button>
             <button onClick={() => { setSheet(false); newVideo(); }}><span className="s-ico c"><Camera /></span><b>Video journal</b><small>Up to 5 minutes</small></button>
             <button onClick={() => { setSheet(false); newItem('note'); }}><span className="s-ico n"><FileText /></span><b>Note</b><small>Long-form writing</small></button>
-            <button onClick={() => { setSheet(false); newItem('task'); }}><span className="s-ico t"><ListChecks /></span><b>Task list</b><small>Reminders with checkboxes</small></button>
+            <button onClick={() => { setSheet(false); newItem('task'); }}><span className="s-ico t"><ListChecks /></span><b>Task</b><small>With a date, time and reminder</small></button>
             <button onClick={() => { setSheet(false); go({ name: 'habit-edit', id: 'new' }); }}><span className="s-ico h"><Layers /></span><b>Habit</b><small>Repeat it, tick small steps</small></button>
           </div>
         </div>

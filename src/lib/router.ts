@@ -5,7 +5,8 @@ export type Route =
   | { name: 'journal'; filter?: 'all' | 'text' | 'voice' | 'video' }
   | { name: 'notes'; filter?: 'all' | 'starred' | 'archive' | 'trash' }
   | { name: 'folder'; id: string }
-  | { name: 'tasks' }
+  | { name: 'tasks'; list?: string }
+  | { name: 'task'; list: string; id: string }
   | { name: 'ask' }
   | { name: 'habits'; day?: string }
   | { name: 'habit'; id: string }
@@ -24,7 +25,8 @@ export function parse(hash: string): Route {
   switch (a) {
     case 'notes': return { name: 'notes', filter: (b as 'starred' | 'archive' | 'trash') || 'all' };
     case 'folder': return b ? { name: 'folder', id: b } : { name: 'notes' };
-    case 'tasks': return { name: 'tasks' };
+    case 'tasks': return { name: 'tasks', list: b || undefined };
+    case 'task': { const c = path.split('/')[2]; return b && c ? { name: 'task', list: b, id: c } : { name: 'tasks' }; }
     case 'ask': return { name: 'ask' };
     case 'habits': return { name: 'habits', day: q.get('d') ?? undefined };
     case 'habit': return b ? { name: 'habit', id: b } : { name: 'habits' };
@@ -45,6 +47,8 @@ export function href(r: Route): string {
     case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
+    case 'tasks': return `#/tasks${r.list ? `/${r.list}` : ''}`;
+    case 'task': return `#/task/${r.list}/${r.id}`;
     case 'habits': return `#/habits${r.day ? `?d=${r.day}` : ''}`;
     case 'habit': return `#/habit/${r.id}`;
     case 'habit-edit': return `#/habit-edit/${r.id}`;

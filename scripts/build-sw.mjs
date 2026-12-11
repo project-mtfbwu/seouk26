@@ -55,8 +55,8 @@ self.addEventListener('push', (e) => {
     if (data.test) return self.registration.showNotification('seouk26', { body: 'Reminders work on this device.', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'test' });
     const ids = Array.isArray(data.r) ? data.r : [];
     const known = ids.map((r) => map[r]).filter(Boolean);
-    if (!known.length) return self.registration.showNotification('HabitStack', { body: 'Time for your habit', icon: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: 'habit' });
-    return Promise.all(known.map((l, i) => self.registration.showNotification(l.title, { body: l.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: ids[i], renotify: true })));
+    if (!known.length) return self.registration.showNotification('seouk26', { body: 'You have a reminder', icon: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: 'habit' });
+    return Promise.all(known.map((l, i) => self.registration.showNotification(l.title, { body: l.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: l.url || '/#/habits' }, tag: ids[i], renotify: true })));
   }));
 });
 self.addEventListener('notificationclick', (e) => {

@@ -101,7 +101,8 @@ function WeekStrip({ day, today, habits, marksOf, onPick }: { day: string; today
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   return (
     <div className="hb-week">
-      <button className="icon-btn" onClick={() => onPick(addDays(day, -7))} aria-label="Previous week"><ChevronLeft /></button>
+      <button className="icon-btn hb-prev" onClick={() => onPick(addDays(day, -7))} aria-label="Previous week"><ChevronLeft /></button>
+      <span className="hb-range" aria-hidden>{parseYmd(days[0]).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} – {parseYmd(days[6]).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
       <div className="hb-days" role="list">
         {days.map((d) => {
           const due = habits.filter((h) => dueToday(h, marksOf(h.id), d));
@@ -117,7 +118,7 @@ function WeekStrip({ day, today, habits, marksOf, onPick }: { day: string; today
           );
         })}
       </div>
-      <button className="icon-btn" onClick={() => onPick(addDays(day, 7))} aria-label="Next week"><ChevronRight /></button>
+      <button className="icon-btn hb-next" onClick={() => onPick(addDays(day, 7))} aria-label="Next week"><ChevronRight /></button>
       {day !== today && <button className="link-btn hb-today" onClick={() => onPick(today)}>Today</button>}
     </div>
   );
@@ -480,7 +481,7 @@ export function HabitEditor({ id }: { id: string }) {
         </div>
         <div className="hb-icons" aria-label="Pick an icon">{ICONS.map((i) => <button key={i} className={h.icon === i ? 'on' : ''} onClick={() => set({ icon: i })} aria-label={`Icon ${i}`}>{i}</button>)}</div>
         <div className="hb-colors" role="radiogroup" aria-label="Colour">
-          {COLORS.map((c) => <button key={c.id} role="radio" aria-checked={h.color === c.id} aria-label={c.label} className={h.color === c.id ? 'on' : ''} style={{ background: c.css }} onClick={() => set({ color: c.id })} />)}
+          {COLORS.map((c) => <button key={c.id} role="radio" aria-checked={h.color === c.id} aria-label={c.label} className={h.color === c.id ? 'on' : ''} style={{ ['--c' as string]: c.css }} onClick={() => set({ color: c.id })} />)}
         </div>
 
         <fieldset className="hb-field"><legend>Repeat</legend>

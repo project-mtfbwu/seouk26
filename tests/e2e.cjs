@@ -106,10 +106,12 @@ async function restore(page, phrase) {
   await page.getByLabel('Title', { exact: true }).fill('Cloudflare migration plan');
   await page.getByLabel('Body', { exact: true }).fill('Move sync from Supabase to D1.\nMedia goes to R2, encrypted client-side first.');
   await page.goto(URL + '#/tasks');
-  await page.locator('.hdr .pill-btn').click();
-  await page.getByLabel('Title', { exact: true }).fill('This week');
+  await page.locator('.tk-tab.new').click();
+  await page.fill('#tk-name', 'This week');
+  await page.keyboard.press('Enter');
   for (const t of ['Set up D1 database', 'Create R2 bucket', 'Deploy Worker', 'Install the PWA on my phone']) {
-    await page.getByLabel('New reminder', { exact: true }).fill(t); await page.keyboard.press('Enter');
+    await page.click('.tk-addrow'); await page.fill('#tk-new', t); await page.keyboard.press('Enter');
+    await page.locator('.tk-title', { hasText: t }).waitFor();
   }
   await page.getByRole('checkbox', { name: 'Set up D1 database' }).click();
   await page.waitForTimeout(300);
@@ -179,6 +181,7 @@ async function restore(page, phrase) {
   await p3.locator('.tabbar [aria-label="Tasks"]').click();
   await p3.waitForTimeout(300);
   await shot(p3, '17-mobile-tasks');
+  await p3.locator('.tabbar [aria-label="Notes"]').click();
   await p3.locator('.fab').click();
   await p3.waitForTimeout(400);
   await shot(p3, '18-mobile-sheet');

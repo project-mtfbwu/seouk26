@@ -47,6 +47,16 @@ export interface TaskItem {
   due?: string;
   /** when it was ticked, ms (AI phase); older ticks have none */
   doneAt?: number;
+  /** due time HH:MM (needs due) */
+  time?: string;
+  /** longer text under the title (Google Tasks "details") */
+  details?: string;
+  starred?: boolean;
+  repeat?: import('./tasks').TaskRepeat;
+  /** minutes before the due time to notify; undefined = no notification */
+  notify?: number;
+  /** a subtask's parent task id (one level, as in Google Tasks) */
+  parentId?: string;
 }
 
 /** The decrypted shape. Every field here is inside the ciphertext; the server sees none of it. */
