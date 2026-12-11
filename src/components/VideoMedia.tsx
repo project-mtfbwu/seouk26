@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Loader2, Maximize, Minimize } from 'lucide-react';
+import { Play, Pause, Loader2, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import type { Attachment } from '../lib/types';
 import { mediaUrl } from '../lib/store';
 import { fmtTime, readyForSeeking } from '../lib/recorder';
@@ -14,15 +14,25 @@ export function VideoMedia({ a, n }: { a: Attachment; n?: Note }) {
   const hud = useHudOn();
   const vid = useRef<HTMLVideoElement>(null);
   const [pos, setPos] = useState(0);
-  // follow the playhead every frame while playing, so the overlay's clock and timecode run live
+  // follow the playhead every frame while playing: the overlay's clock and timecode and the seek bar run live
   useEffect(() => {
-    if (!playing || !hud) return;
+    if (!playing) return;
     let raf = 0;
     const loop = () => { if (vid.current) setPos(vid.current.currentTime); raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [playing, hud]);
+  }, [playing]);
   const [loading, setLoading] = useState(false);
+  // Our own control bar (the browser's controls would take only the bare <video> full screen)
+  const [len, setLen] = useState(a.duration);
+  const [muted, setMuted] = useState(false);
+  const [bar, setBar] = useState(true);
+  const hideT = useRef<number | undefined>(undefined);
+  const poke = () => { setBar(true); window.clearTimeout(hideT.current); hideT.current = window.setTimeout(() => { if (vid.current && !vid.current.paused) setBar(false); }, 2500); };
+  useEffect(() => () => window.clearTimeout(hideT.current), []);
+  useEffect(() => { if (!playing) setBar(true); else poke(); }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const togglePlay = () => { const v = vid.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); };
+  const seek = (t: number) => { const v = vid.current; if (!v) return; v.currentTime = t; setPos(t); };
   // Our own fullscreen: the whole player (video + overlay) goes fullscreen, not the bare <video>,
   // so the overlay stays. Where the Fullscreen API is missing (iPhone) it fills the screen with CSS.
   const box = useRef<HTMLDivElement>(null);
@@ -55,11 +65,22 @@ export function VideoMedia({ a, n }: { a: Attachment; n?: Note }) {
   const tx = <div className="vid-tx" onClick={(e) => e.stopPropagation()}><TranscriptBlock a={a} /></div>;
   if (url) return (
     <>
-      <div ref={box} className={`media${fs ? ' fs' : ''}`} onClick={(e) => e.stopPropagation()}>
-        <video ref={vid} src={url} controls controlsList="nofullscreen" autoPlay playsInline onDoubleClick={toggleFs} poster={a.thumb} onSeeked={(e) => setPos(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) { box.current?.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`); box.current?.style.setProperty('--arn', String(v.videoWidth / v.videoHeight)); } if (v.duration === Infinity) void readyForSeeking(v).then(() => v.play()); }} />
-        {hud && <VideoHud n={n} duration={a.duration} pos={pos} state={playing ? 'play' : 'paused'} />}
-        <button className="media-fs-btn" onClick={toggleFs} aria-label={fs ? 'Exit full screen' : 'Full screen'}>{fs ? <Minimize /> : <Maximize />}</button>
+      <div ref={box} className={`media player${fs ? ' fs' : ''}${bar ? ' bar-on' : ''}`} onClick={(e) => e.stopPropagation()} onPointerMove={poke}
+        onKeyDown={(e) => { if (e.key === ' ' || e.key === 'k') { e.preventDefault(); togglePlay(); } else if (e.key === 'f') toggleFs(); }}>
+        <video ref={vid} src={url} autoPlay playsInline poster={a.thumb} muted={muted}
+          onClick={() => { if (!bar) poke(); else togglePlay(); }} onDoubleClick={toggleFs}
+          onSeeked={(e) => setPos(e.currentTarget.currentTime)} onTimeUpdate={(e) => { if (!playing) setPos(e.currentTarget.currentTime); }}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+          onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) { box.current?.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`); box.current?.style.setProperty('--arn', String(v.videoWidth / v.videoHeight)); } if (isFinite(v.duration)) setLen(v.duration); else void readyForSeeking(v).then(() => { if (isFinite(v.duration)) setLen(v.duration); void v.play(); }); }} />
+        {hud && <VideoHud n={n} duration={len} pos={pos} state={playing ? 'play' : 'paused'} />}
+        <div className="vc" onPointerDown={poke} onFocus={poke}>
+          <button className="vc-btn" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button>
+          <span className="vc-time">{fmtTime(pos)} / {fmtTime(len)}</span>
+          <input className="vc-seek" type="range" min={0} max={len || 0} step={0.05} value={Math.min(pos, len || 0)} aria-label="Seek" aria-valuetext={`${fmtTime(pos)} of ${fmtTime(len)}`}
+            style={{ '--p': `${len ? (pos / len) * 100 : 0}%` } as React.CSSProperties} onChange={(e) => seek(Number(e.currentTarget.value))} />
+          <button className="vc-btn" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? <VolumeX /> : <Volume2 />}</button>
+          <button className="vc-btn" onClick={toggleFs} aria-label={fs ? 'Exit full screen' : 'Full screen'}>{fs ? <Minimize /> : <Maximize />}</button>
+        </div>
       </div>
       {tx}
     </>

@@ -18,7 +18,8 @@ export function PostMenu({ n, at, held, onClose, onOpen }: { n: Note; at: { x: n
   // Opened by holding: the finger is still down and its release can produce a click on whatever
   // is under it. So after a hold, a tap only counts if it began (pointer or key) after the menu opened.
   const armed = useRef(!held);
-  const ready = () => armed.current;
+  const openedAt = useRef(performance.now());
+  const ready = () => armed.current && performance.now() - openedAt.current > 350;
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     const root = document.getElementById('root');
@@ -36,10 +37,11 @@ export function PostMenu({ n, at, held, onClose, onOpen }: { n: Note; at: { x: n
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('keydown', key); root?.removeAttribute('inert'); back?.focus?.({ preventScroll: true }); };
   }, [onClose]);
-  // place it by the finger, kept on screen; above the finger when near the bottom
+  // place it by the finger, kept on screen. The reactions go ABOVE the finger (Messenger), so the
+  // emoji row is never right under the thumb where the next tap would pick a mood by accident.
   const W = 300, H = 260;
   const left = Math.min(Math.max(12, at.x - W / 2), window.innerWidth - W - 12);
-  const top = at.y + H + 16 > window.innerHeight ? Math.max(12, at.y - H - 8) : at.y + 8;
+  const top = at.y - H - 24 >= 12 ? at.y - H - 24 : Math.min(at.y + 48, window.innerHeight - H - 12);
   const act = (fn: () => void) => () => { if (!ready()) return; fn(); onClose(); };
   const react = (m: string) => act(() => {
     const prev = n.mood;
