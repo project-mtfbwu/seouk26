@@ -9,6 +9,7 @@ export function toast(text: string, action?: Toast['action']) {
   toasts = [...toasts.slice(-2), t]; tl.forEach((l) => l());
   setTimeout(() => { toasts = toasts.filter((x) => x.id !== t.id); tl.forEach((l) => l()); }, action ? 5000 : 2600);
 }
+export function dismissToast(id: number) { toasts = toasts.filter((x) => x.id !== id); tl.forEach((l) => l()); }
 export const useToasts = () => useSyncExternalStore((l) => (tl.add(l), () => tl.delete(l)), () => toasts);
 
 // ---- which voice notes were played (WhatsApp turns the mic blue). Random ids only; no content. ----

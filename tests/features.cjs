@@ -99,6 +99,61 @@ async function seed(page) {
     await page.keyboard.press('Escape');
   }
 
+  if (run(2)) {
+    await page.evaluate(() => window.__sk.createNote('note', { title: 'Kitchen fixes', body: 'tap leaks #home/kitchen' }));
+    await page.goto(URL + '#/');
+    await page.locator('.post .tag-link', { hasText: '#walk' }).first().click();
+    await page.waitForTimeout(150);
+    ok(page.url().includes('#/tag/walk') && (await page.$$('.feed-list .post')).length === 1, 'tags: inline #walk opens the tag screen with its entry');
+    await page.goto(URL + '#/tags');
+    await page.waitForTimeout(150);
+    const rows = await page.$$eval('.tag-row', (r) => r.map((x) => [x.querySelector('.tag-name').textContent, x.querySelector('.tag-count').textContent, x.style.paddingLeft]));
+    const get = (n) => rows.find((r) => r[0] === n);
+    ok(get('home') && get('home')[1] === '1' && get('kitchen') && get('kitchen')[2] === '40px', `tags: list with counts, kitchen nested under home (${JSON.stringify(rows)})`);
+    await shot(page, 'p2-tags');
+    await page.locator('.tag-row', { hasText: 'home' }).first().click();
+    await page.waitForTimeout(150);
+    ok((await page.$$('.feed-list .post')).length === 2 && await page.locator('.sub-tags button', { hasText: '#kitchen' }).isVisible(), 'tags: parent tag lists children items and a child chip');
+    await shot(page, 'p2-tag-home');
+    // rename walk → hike, then undo
+    await page.goto(URL + '#/tag/walk');
+    page.once('dialog', (d) => d.accept('hike'));
+    await page.getByLabel('Tag options').click();
+    await page.getByRole('menuitem', { name: 'Rename tag' }).click();
+    await page.waitForTimeout(200);
+    const bodyAfter = await page.evaluate((id) => window.__sk.getState().notes.find((n) => n.id === id).body, ids.river);
+    ok(page.url().includes('#/tag/hike') && bodyAfter.includes('#hike') && !bodyAfter.includes('#walk'), 'tags: rename rewrites inline tags and moves to the new tag');
+    await page.locator('.toast button', { hasText: 'Undo' }).click();
+    await page.waitForTimeout(150);
+    const bodyUndo = await page.evaluate((id) => window.__sk.getState().notes.find((n) => n.id === id).body, ids.river);
+    ok(bodyUndo.includes('#walk'), 'tags: undo restores the old tag');
+    ok(!(await page.locator('.toast', { hasText: 'Renamed' }).count()), 'tags: toast closes after Undo');
+    // delete food
+    await page.goto(URL + '#/tag/food');
+    page.once('dialog', (d) => d.accept());
+    await page.getByLabel('Tag options').click();
+    await page.getByRole('menuitem', { name: 'Delete tag' }).click();
+    await page.waitForTimeout(200);
+    const cafe = await page.evaluate((id) => window.__sk.getState().notes.find((n) => n.id === id), ids.cafe);
+    ok(cafe && !cafe.tags.includes('food'), 'tags: delete removes the tag, item stays');
+    // detail: suggestions + chips
+    await page.goto(URL + `#/item/${ids.cafe}`);
+    const opts = await page.$$eval('#sk-tag-list option', (o) => o.map((x) => x.value));
+    ok(opts.includes('home') && opts.includes('walk'), 'tags: tag field suggests existing tags');
+    await page.getByLabel('Add tag').fill('coffee');
+    await page.getByLabel('Add tag').press('Enter');
+    await page.locator('.d-tags a', { hasText: '#coffee' }).click();
+    await page.waitForTimeout(150);
+    ok(page.url().includes('#/tag/coffee'), 'tags: chip on detail opens the tag');
+    await page.goto(URL + '#/search');
+    await page.getByRole('textbox', { name: 'Search' }).fill('river');
+    await page.waitForTimeout(150);
+    ok(await page.locator('.post mark', { hasText: 'river' }).isVisible() && await page.locator('.post .tag-link').first().isVisible(), 'tags: search highlight and tag links coexist');
+    await page.goto(URL + '#/');
+    await page.waitForTimeout(400);
+    await shot(page, 'p2-journal');
+  }
+
   // PHASES
 
   await browser.close();

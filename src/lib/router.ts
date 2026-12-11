@@ -7,6 +7,8 @@ export type Route =
   | { name: 'tasks' }
   | { name: 'search'; q?: string }
   | { name: 'settings' }
+  | { name: 'tags' }
+  | { name: 'tag'; tag: string }
   | { name: 'item'; id: string };
 
 export function parse(hash: string): Route {
@@ -18,6 +20,8 @@ export function parse(hash: string): Route {
     case 'tasks': return { name: 'tasks' };
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
+    case 'tags': return { name: 'tags' };
+    case 'tag': return b ? { name: 'tag', tag: decodeURIComponent(b) } : { name: 'tags' };
     case 'item': return b ? { name: 'item', id: b } : { name: 'journal' };
     default: return { name: 'journal', filter: (b as 'text' | 'voice' | 'video') || 'all' };
   }
@@ -29,6 +33,7 @@ export function href(r: Route): string {
     case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
+    case 'tag': return `#/tag/${encodeURIComponent(r.tag)}`;
     default: return `#/${r.name}`;
   }
 }

@@ -74,3 +74,35 @@ describe('tags', () => {
     expect(allTags({ tags: ['#A'], body: 'x #b #a' }).sort()).toEqual(['a', 'b']);
   });
 });
+
+import { inlineTagRanges, removeTag, renameTag, tagTree } from '../src/lib/tags';
+describe('tag edits', () => {
+  const n = { tags: ['Walk', 'work/meetings', 'food'], title: 'A #walk', body: 'Long #walk, then #walking and #work/meetings. #walk/sub', tasks: [{ text: 'plan #walk' }] };
+  it('renames stored + inline tags, children follow, look-alikes untouched', () => {
+    const r = renameTag(n, 'walk', 'hike')!;
+    expect(r.tags).toEqual(['hike', 'work/meetings', 'food']);
+    expect(r.body).toBe('Long #hike, then #walking and #work/meetings. #hike/sub');
+    expect(r.title).toBe('A #hike');
+    expect(r.tasks[0].text).toBe('plan #hike');
+    expect(renameTag(n, 'work', 'job')!.body).toContain('#job/meetings');
+  });
+  it('removes a tag but keeps the word', () => {
+    const r = removeTag(n, 'walk')!;
+    expect(r.tags).toEqual(['work/meetings', 'food']);
+    expect(r.body).toBe('Long walk, then #walking and #work/meetings. walk/sub');
+  });
+  it('returns null when nothing changes', () => {
+    expect(renameTag(n, 'nope', 'x')).toBeNull();
+  });
+  it('locates inline tags', () => {
+    const t = 'a #one and #two/x.';
+    expect(inlineTagRanges(t).map(([a, b, g]) => [t.slice(a, b), g])).toEqual([['#one', 'one'], ['#two/x', 'two/x']]);
+  });
+  it('builds a tree with implied parents', () => {
+    expect(tagTree([['home/kitchen', 2], ['art', 1]])).toEqual([
+      { tag: 'art', name: 'art', depth: 0, count: 1 },
+      { tag: 'home', name: 'home', depth: 0, count: 0 },
+      { tag: 'home/kitchen', name: 'kitchen', depth: 1, count: 2 },
+    ]);
+  });
+});

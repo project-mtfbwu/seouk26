@@ -4,6 +4,9 @@ import { save } from '../lib/store';
 import { ago, noteTitle } from '../lib/format';
 import { toast } from '../lib/ui';
 import { highlightRanges } from '../lib/search';
+import { normTag } from '../lib/tags';
+import { go } from '../lib/router';
+import { RichText } from './RichText';
 import { Avatar } from './Avatar';
 import { VoiceNote } from './VoiceNote';
 import { VideoMedia } from './VideoMedia';
@@ -48,8 +51,8 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
           <Lock className="tiny muted" aria-label="Encrypted" />
           {n.mood && <span className="mood">{n.mood}</span>}
         </header>
-        {title && <h3 className="post-title">{hl(title, query)}</h3>}
-        {body.trim() && <p className={`post-text ${compact ? 'clamp' : ''}`}>{hl(body.trim(), query)}</p>}
+        {title && <h3 className="post-title"><RichText text={title} query={query} /></h3>}
+        {body.trim() && <p className={`post-text ${compact ? 'clamp' : ''}`}><RichText text={body.trim()} query={query} /></p>}
         {n.kind === 'task' && n.tasks.length > 0 && (
           <ul className="post-tasks">
             {n.tasks.slice(0, compact ? 3 : 50).map((t) => (
@@ -63,7 +66,7 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
             {n.attachments.map((a) => <div key={a.blobId}>{a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} />}</div>)}
           </div>
         )}
-        {n.tags.length > 0 && <div className="post-tags">{n.tags.map((t) => <span key={t}>#{t}</span>)}</div>}
+        {n.tags.length > 0 && <div className="post-tags">{n.tags.map((t) => <a key={t} href={`#/tag/${encodeURIComponent(normTag(t))}`} onClick={(e) => { e.preventDefault(); stop(e); go({ name: 'tag', tag: normTag(t) }); }}>#{t}</a>)}</div>}
         <footer className="post-actions">
           <button onClick={(e) => { stop(e); onOpen(); }} aria-label="Open and add to this"><MessageSquarePlus /></button>
           <button onClick={toggleStar} className={n.starred ? 'starred' : ''} aria-label={n.starred ? 'Unstar' : 'Star'} aria-pressed={n.starred}>
@@ -74,15 +77,4 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
       </div>
     </article>
   );
-}
-
-function hl(text: string, q?: string) {
-  if (!q) return text;
-  const ranges = highlightRanges(text, q);
-  if (!ranges.length) return text;
-  const out: React.ReactNode[] = [];
-  let at = 0;
-  ranges.forEach(([a, b], i) => { out.push(text.slice(at, a), <mark key={i}>{text.slice(a, b)}</mark>); at = b; });
-  out.push(text.slice(at));
-  return <>{out}</>;
 }

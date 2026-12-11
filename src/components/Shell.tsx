@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
+import { Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
 import type { Attachment } from '../lib/types';
 import { go, useRoute, type Route } from '../lib/router';
 import { dayKey, noteTitle } from '../lib/format';
 import { useTheme } from '../lib/theme';
-import { toast, useToasts } from '../lib/ui';
+import { dismissToast, toast, useToasts } from '../lib/ui';
 import { Avatar } from './Avatar';
 import { Feed } from './Feed';
 import { ItemDetail } from './ItemDetail';
 import { NotesView, SearchView, TasksView } from './Lists';
 import { Settings } from './Settings';
+import { TagView, TagsView } from './Tags';
+import { tagCounts } from '../lib/tags';
 import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
 import { VoiceNote } from './VoiceNote';
 
-const NAV: { name: Route['name']; label: string; icon: React.ReactNode }[] = [
+const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },
   { name: 'notes', label: 'Notes', icon: <FileText /> },
   { name: 'tasks', label: 'Tasks', icon: <ListChecks /> },
+  { name: 'tags', label: 'Tags', icon: <Hash />, railOnly: true },
   { name: 'search', label: 'Search', icon: <Search /> },
   { name: 'settings', label: 'Settings', icon: <Gear /> },
 ];
@@ -49,6 +52,7 @@ export function Shell({ shareText }: { shareText?: string }) {
     { id: 'j', label: 'New journal entry', icon: <PenSquare />, run: () => newItem('journal') },
     { id: 'v', label: 'Record video journal', icon: <Camera />, run: newVideo },
     { id: 'gj', label: 'Go to Journal', icon: <BookOpen />, keys: 'Alt J', run: () => go({ name: 'journal' }) },
+    { id: 'gt', label: 'Go to Tags', icon: <Hash />, run: () => go({ name: 'tags' }) },
     { id: 'gs', label: 'Go to Settings', icon: <Gear />, run: () => go({ name: 'settings' }) },
     { id: 'th', label: `Theme: ${pref === 'dark-plus' ? 'Light+' : 'Dark+'}`, icon: <Moon />, run: () => setPref(pref === 'dark-plus' ? 'light-plus' : 'dark-plus') },
     { id: 'sy', label: 'Sync now', icon: <RefreshCw />, run: () => void syncNow() },
@@ -68,7 +72,8 @@ export function Shell({ shareText }: { shareText?: string }) {
 
   const item = route.name === 'item' ? byId.get(route.id) : undefined;
   useEffect(() => { if (route.name === 'item' && notes.length && !item) go({ name: 'journal' }, true); }, [route, item, notes.length]);
-  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name;
+  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name;
+  const activeTab = active === 'tags' ? 'search' : active;
   useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
 
   const syncChip = sync === 'syncing' ? <><Loader2 className="spin" /> Syncing</>
@@ -93,12 +98,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         </button>
       </nav>
 
-      <main className="col" key={route.name === 'item' ? route.id : route.name}>
+      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name}>
         {route.name === 'journal' && <Feed notes={notes} filter={route.filter} onRecordVideo={recordVideo} shareText={shareText} />}
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
         {route.name === 'tasks' && <TasksView notes={notes} />}
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
+        {route.name === 'tags' && <TagsView notes={notes} />}
+        {route.name === 'tag' && <TagView notes={notes} tag={route.tag} />}
         {item && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
       </main>
 
@@ -108,8 +115,8 @@ export function Shell({ shareText }: { shareText?: string }) {
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">
-        {NAV.map((n) => (
-          <a key={n.name} href={`#/${n.name === 'journal' ? '' : n.name}`} className={active === n.name ? 'on' : ''} aria-label={n.label} aria-current={active === n.name ? 'page' : undefined}>{n.icon}</a>
+        {NAV.filter((n) => !n.railOnly).map((n) => (
+          <a key={n.name} href={`#/${n.name === 'journal' ? '' : n.name}`} className={activeTab === n.name ? 'on' : ''} aria-label={n.label} aria-current={activeTab === n.name ? 'page' : undefined}>{n.icon}</a>
         ))}
       </nav>
 
@@ -127,10 +134,10 @@ export function Shell({ shareText }: { shareText?: string }) {
       )}
 
       <div className="toasts" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} className="toast">{t.text}{t.action && <button onClick={t.action.run}>{t.action.label}</button>}</div>)}
+        {toasts.map((t) => <div key={t.id} className="toast">{t.text}{t.action && <button onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}</div>)}
       </div>
       {video && <VideoRecorder onClose={() => setVideo(null)} onSaved={(a) => { video(a); setVideo(null); }} />}
-      {palette && <Palette notes={notes} commands={commands} onOpen={(id) => go({ name: 'item', id })} onTag={(t) => go({ name: 'search', q: '#' + t })} onClose={() => setPalette(false)} />}
+      {palette && <Palette notes={notes} commands={commands} onOpen={(id) => go({ name: 'item', id })} onTag={(t) => go({ name: 'tag', tag: t })} onClose={() => setPalette(false)} />}
     </div>
   );
 }
@@ -146,6 +153,7 @@ function Aside({ notes, onPalette, sync, showSearch }: { notes: import('../lib/t
   const latestVoice = live.filter((n) => n.attachments.some((a) => a.kind === 'audio')).sort((a, b) => b.createdAt - a.createdAt)[0];
   const voiceA = latestVoice?.attachments.find((a) => a.kind === 'audio');
   const open = live.flatMap((n) => n.tasks.filter((t) => !t.done).map((t) => ({ ...t, list: n })));
+  const tags = tagCounts(live);
   return (
     <aside className="aside">
       {showSearch && <button className="search-pill fake" onClick={onPalette}><Search /><span>Search</span><kbd>⌘K</kbd></button>}
@@ -161,6 +169,12 @@ function Aside({ notes, onPalette, sync, showSearch }: { notes: import('../lib/t
       {onThisDay.length > 0 && (
         <div className="a-card"><h2>On this day</h2>
           {onThisDay.map((n) => <a key={n.id} href={`#/item/${n.id}`} className="a-row"><small>{new Date(n.createdAt).getFullYear()}</small><span>{noteTitle(n)}</span></a>)}
+        </div>
+      )}
+      {tags.length > 0 && (
+        <div className="a-card"><h2>Your tags</h2>
+          {tags.slice(0, 6).map(([t, c]) => <a key={t} href={`#/tag/${encodeURIComponent(t)}`} className="a-row"><span>#{t}</span><small>{c} item{c === 1 ? '' : 's'}</small></a>)}
+          {tags.length > 6 && <a href="#/tags" className="a-more">Show all {tags.length}</a>}
         </div>
       )}
       <div className="a-card"><h2>Your vault</h2>

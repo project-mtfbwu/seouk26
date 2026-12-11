@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
-import { addMedia, destroy, removeMedia, save } from '../lib/store';
+import { addMedia, destroy, removeMedia, save, useStore } from '../lib/store';
+import { inlineTags, normTag, tagCounts } from '../lib/tags';
 import type { Attachment, Note } from '../lib/types';
 import { newId } from '../lib/types';
 import { dayLabel, timeLabel } from '../lib/format';
@@ -29,6 +30,10 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   const [justDone, setJustDone] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const everyNote = useStore((st) => st.notes);
+  const stored = draft.tags.map(normTag);
+  const textTags = [...new Set([...inlineTags(draft.body), ...inlineTags(draft.title), ...draft.tasks.flatMap((t) => inlineTags(t.text))])].filter((t) => !stored.includes(t));
+  const suggest = useMemo(() => tagCounts(everyNote).map(([t]) => t).filter((t) => !stored.includes(t)).slice(0, 50), [everyNote, stored.join()]);
 
   // Take changes synced from another device unless we have unsaved typing.
   useEffect(() => { if (!pending.current && note.updatedAt > latest.current.updatedAt) { setDraft(note); latest.current = note; } }, [note]);
@@ -144,9 +149,16 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         )}
 
         <div className="d-tags">
-          {draft.tags.map((t) => <button key={t} className="tag" onClick={() => update({ tags: draft.tags.filter((x) => x !== t) }, true)} aria-label={`Remove tag ${t}`}>#{t} <X /></button>)}
-          <input value={tagInput} placeholder="Add tag" aria-label="Add tag" onChange={(e) => setTagInput(e.target.value.replace(/\s/g, ''))}
-            onKeyDown={(e) => { if (e.key === 'Enter' && tagInput) { update({ tags: [...new Set([...draft.tags, tagInput.replace(/^#/, '')])] }, true); setTagInput(''); } }} />
+          {draft.tags.map((t) => (
+            <span key={t} className="tag">
+              <a href={`#/tag/${encodeURIComponent(normTag(t))}`}>#{t}</a>
+              <button onClick={() => update({ tags: draft.tags.filter((x) => x !== t) }, true)} aria-label={`Remove tag ${t}`}><X /></button>
+            </span>
+          ))}
+          {textTags.map((t) => <a key={t} className="tag from-text" href={`#/tag/${encodeURIComponent(t)}`} title="Tagged in the text">#{t}</a>)}
+          <input value={tagInput} placeholder="Add tag" aria-label="Add tag" list="sk-tag-list" onChange={(e) => setTagInput(e.target.value.replace(/\s/g, ''))}
+            onKeyDown={(e) => { if (e.key === 'Enter' && normTag(tagInput)) { update({ tags: [...new Set([...draft.tags, normTag(tagInput)])] }, true); setTagInput(''); } }} />
+          <datalist id="sk-tag-list">{suggest.map((t) => <option key={t} value={t} />)}</datalist>
         </div>
       </div>
 

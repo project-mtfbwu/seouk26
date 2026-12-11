@@ -108,8 +108,8 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
               {recent.map((r) => <button key={r} className="recent" onClick={() => set(r)}><History /><span>{r}</span></button>)}
             </>}
             {tags.length > 0 && <>
-              <h2>Your tags</h2>
-              {tags.map(([t, c]) => <button key={t} className="trend" onClick={() => set('#' + t)}><b>#{t}</b><span>{c} item{c > 1 ? 's' : ''}</span></button>)}
+              <div className="explore-head"><h2>Your tags</h2><a className="link-btn" href="#/tags">See all</a></div>
+              {tags.map(([t, c]) => <button key={t} className="trend" onClick={() => go({ name: 'tag', tag: t })}><b>#{t}</b><span>{c} item{c > 1 ? 's' : ''}</span></button>)}
             </>}
             <h2>Search tips</h2>
             <ul className="tips">
