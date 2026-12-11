@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, Loader2, Sparkles, Square } from 'lucide-react';
 import { api } from '../lib/api';
-import { getState, useStore } from '../lib/store';
+import { getState } from '../lib/store';
 import { useAi } from '../lib/ai';
 import { semantic } from '../lib/vec';
 import { localAnswer, pickEntries, SUGGESTIONS, type Snippet } from '../lib/ask';
@@ -71,7 +71,7 @@ export function AskView({ notes }: { notes: Note[] }) {
     <section className="view ask">
       <Header title="Ask" sub="About your own journal · private" right={msgs.length ? <button className="link-btn" onClick={() => { abort.current?.abort(); setMsgs([]); }}>New chat</button> : undefined} />
       <div className="ask-scroll">
-        {msgs.length === 0 && <Insights notes={notes} onAsk={ask} />}
+        {msgs.length === 0 && <LaterInsights notes={notes} onAsk={ask} />}
         {msgs.map((m, i) => m.role === 'user'
           ? <div key={i} className="msg me"><p>{m.text}</p></div>
           : <Answer key={i} m={m} />)}
@@ -148,6 +148,13 @@ function Cites({ ns, byN }: { ns: number[]; byN: Map<number, Snippet> }) {
 }
 
 // ---- instant cards (no network) -------------------------------------------------------------
+/** The tab and its input paint first; the cards follow one frame later, so switching tabs never stalls. */
+function LaterInsights(p: { notes: Note[]; onAsk: (q: string) => void }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShow(true), 16); return () => clearTimeout(t); }, []);
+  return show ? <Insights {...p} /> : <div className="insights" aria-busy="true" />;
+}
+
 function Insights({ notes, onAsk }: { notes: Note[]; onAsk: (q: string) => void }) {
   const now = todayYmd();
   const week = useMemo(() => weekRange(now, 0), [now]);
@@ -159,7 +166,7 @@ function Insights({ notes, onAsk }: { notes: Note[]; onAsk: (q: string) => void 
   const written = new Set(rep.daysWritten);
   const weekMood = new Map(rep.mood.points.map((p) => [p.day, p.score]));
   const ai = useAi();
-  const pending = useStore((s) => s.notes.filter((n) => n.kind === 'journal' && !n.mood && !n.ai).length);
+  const pending = useMemo(() => notes.filter((n) => n.kind === 'journal' && !n.trashed && !n.mood && !n.ai).length, [notes]);
 
   return (
     <div className="insights">

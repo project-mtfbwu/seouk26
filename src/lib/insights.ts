@@ -24,8 +24,12 @@ export function weekRange(ref = todayYmd(), offset = 0, first = weekStart()): Ra
 }
 
 /** Days with at least one journal entry (text, voice or video). */
+const jdCache = new WeakMap<Note[], Map<string, number>>();
 export function journalDays(notes: Note[]): Map<string, number> {
+  const hit = jdCache.get(notes);
+  if (hit) return hit;
   const m = new Map<string, number>();
+  jdCache.set(notes, m);
   for (const n of notes) if (isLive(n) && n.kind === 'journal') { const d = ymd(n.createdAt); m.set(d, (m.get(d) ?? 0) + 1); }
   return m;
 }

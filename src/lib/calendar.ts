@@ -7,7 +7,16 @@ import type { Note, TaskItem } from './types';
 export const MOODS = ['😄', '🙂', '😐', '😕', '😢'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export const ymd = (t: number | Date) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const fmtYmd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** Day strings for timestamps are cached per minute (every time zone offset is a whole number of minutes, so a minute never spans two days). */
+const ymdCache = new Map<number, string>();
+export const ymd = (t: number | Date) => {
+  if (typeof t !== 'number') return fmtYmd(t);
+  const m = Math.floor(t / 60000);
+  let s = ymdCache.get(m);
+  if (s === undefined) { if (ymdCache.size > 50000) ymdCache.clear(); s = fmtYmd(new Date(t)); ymdCache.set(m, s); }
+  return s;
+};
 export const parseYmd = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const today = () => ymd(Date.now());
 export const addDays = (s: string, n: number) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };

@@ -27,7 +27,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
     .sort((a, b) => b.createdAt - a.createdAt), [notes, filter]);
 
   const timeline = useMemo(() => (filter === 'all' ? entries.filter((n) => !n.pinned) : entries), [entries, filter]);
-  const { shown, sentinel } = useIncremental(timeline);
+  const { shown, sentinel } = useIncremental(timeline, 20);
   return (
     <section className="view feed">
       <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<TranscriptToggle />} />

@@ -654,3 +654,6 @@ button.ios-row:active { background: var(--bg-pressed); }
   .ask .ask-scroll { padding-bottom: calc(var(--layout-tabbar) + 150px); }
   .tabbar a svg.lucide { width: 24px; height: 24px; }
 }
+
+/* Lag fixes: off-screen cards cost no layout or paint */
+.post, .rm-tile { content-visibility: auto; contain-intrinsic-size: auto 120px; }

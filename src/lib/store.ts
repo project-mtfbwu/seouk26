@@ -25,6 +25,8 @@ interface State {
   pendingUploads: number;
   lastSyncedAt?: number;
   ready: boolean;
+  /** true while older rows are still being decrypted in the background after start-up */
+  loading?: boolean;
 }
 
 let state: State = { keys: null, notes: [], folders: [], sync: 'idle', pendingUploads: 0, ready: false };
@@ -78,11 +80,23 @@ export async function unlock(phrase: string, remember: boolean) {
   pendingBlobs = new Set((await get(k('pending'), idb)) ?? []);
   lastSeq = (await get(k('seq'), idb)) ?? 0;
   notes = new Map();
-  for (const r of Object.values(rows)) decryptRow(r);
+  // Newest rows first, so the first screen shows after a small batch; the rest decrypt in
+  // short slices between frames instead of one long freeze (2,000 rows ≈ 0.4 s on a mid phone).
+  const list = Object.values(rows).sort((a, b) => b.updated_at - a.updated_at);
+  const gen = ++unlockGen;
+  const FIRST = 80, SLICE = 120;
+  for (const r of list.slice(0, FIRST)) decryptRow(r);
   publish();
-  emit({ ready: true });
+  emit({ ready: true, loading: list.length > FIRST });
+  for (let i = FIRST; i < list.length; i += SLICE) {
+    await new Promise((res) => setTimeout(res, 0));
+    if (gen !== unlockGen) return; // another vault was opened meanwhile
+    for (const r of list.slice(i, i + SLICE)) if (rows[r.id] === r) decryptRow(r); // a newer synced copy wins
+  }
+  if (list.length > FIRST) { publish(); emit({ loading: false }); }
   void syncNow();
 }
+let unlockGen = 0;
 
 export async function resume() {
   const phrase = sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY);
@@ -91,6 +105,7 @@ export async function resume() {
 }
 
 function clearSession() {
+  unlockGen++;
   flushPersist(); // write this vault's pending changes under its own key before forgetting them
   sessionStorage.removeItem(PHRASE_KEY);
   localStorage.removeItem(PHRASE_KEY);

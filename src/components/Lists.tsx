@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, FileText, FolderPlus, History, ListChecks, Pin, Plus, Search as SearchIcon, X } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { folderPath } from '../lib/groups';
@@ -59,15 +59,19 @@ export function NotesView({ notes, filter = 'all' }: { notes: Note[]; filter?: N
 
 /** Apple Reminders' home: list tiles with a count and a progress ring. */
 export function TasksView({ notes }: { notes: Note[] }) {
-  const lists = notes.filter((n) => n.kind === 'task' && !n.trashed && !n.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  const openCount = lists.reduce((s, n) => s + n.tasks.filter((t) => !t.done).length, 0);
-  const doneCount = lists.reduce((s, n) => s + n.tasks.filter((t) => t.done).length, 0);
+  const { lists, openCount, doneCount } = useMemo(() => {
+    const lists = notes.filter((n) => n.kind === 'task' && !n.trashed && !n.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+    let openCount = 0, doneCount = 0;
+    for (const n of lists) for (const t of n.tasks) { if (t.done) doneCount++; else openCount++; }
+    return { lists, openCount, doneCount };
+  }, [notes]);
+  const { shown, sentinel } = useIncremental(lists, 24);
   return (
     <section className="view">
       <Header title="Tasks" sub={`${openCount} open · ${doneCount} done`}
         right={<button className="pill-btn" onClick={() => go({ name: 'item', id: createNote('task').id })}><Plus /> New list</button>} />
       <div className="rm-grid">
-        {lists.map((n) => {
+        {shown.map((n) => {
           const total = n.tasks.length, done = n.tasks.filter((t) => t.done).length;
           const p = total ? done / total : 0;
           return (
@@ -79,6 +83,7 @@ export function TasksView({ notes }: { notes: Note[] }) {
             </button>
           );
         })}
+        {sentinel}
         <button className="rm-tile add" onClick={() => go({ name: 'item', id: createNote('task').id })}><Plus /><span className="rm-name">New list</span></button>
       </div>
     </section>
@@ -98,10 +103,13 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
   const [q, setQ] = useState(initial);
   const [chip, setChip] = useState('');
   const [recent, setRecent] = useState(recentSearches);
-  const full = `${q} ${chip}`.trim();
+  const typed = `${q} ${chip}`.trim();
+  // Results follow the typing at low priority, so keystrokes never wait for a big list to redraw.
+  const full = useDeferredValue(typed);
+  const dq = useDeferredValue(q);
   const folders = useStore((st) => st.folders);
   const results = useMemo(() => search(notes, full, { folderName: (id) => folderPath(id, folders) || undefined }), [notes, full, folders]);
-  const { shown, sentinel } = useIncremental(results);
+  const { shown, sentinel } = useIncremental(results, 15);
   const similar = useSimilar(notes, q, results);
   const tags = useMemo(() => tagCounts(notes).slice(0, 12), [notes]);
   const typingTag = /(^|\s)#([^\s]*)$/.exec(q);
@@ -148,7 +156,7 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
           </div>
         )}
         {full && results.length > 0 && <div className="result-count">{results.length} result{results.length > 1 ? 's' : ''}</div>}
-        {full && shown.map((n) => <EntryCard key={n.id} n={n} compact query={q} onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
+        {full && <ResultCards items={shown} query={dq} />}
         {full && sentinel}
         {full && !results.length && !similar.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
         {full && similar.length > 0 && <>
@@ -159,6 +167,11 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
     </section>
   );
 }
+
+/** Memoised so a keystroke redraws the cards only once the deferred query catches up. */
+const ResultCards = memo(function ResultCards({ items, query }: { items: Note[]; query: string }) {
+  return <>{items.map((n) => <EntryCard key={n.id} n={n} compact query={query} onOpen={() => { rememberSearch(query); go({ name: 'item', id: n.id }); }} />)}</>;
+});
 
 /**
  * Search by meaning (AI on): keyword results show instantly; items whose meaning

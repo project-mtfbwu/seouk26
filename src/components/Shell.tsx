@@ -79,7 +79,8 @@ export function Shell({ shareText }: { shareText?: string }) {
   }, [newItem]);
 
   const item = route.name === 'item' ? byId.get(route.id) : undefined;
-  useEffect(() => { if (route.name === 'item' && notes.length && !item) go({ name: 'journal' }, true); }, [route, item, notes.length]);
+  const loading = useStore((s) => s.loading);
+  useEffect(() => { if (route.name === 'item' && notes.length && !item && !loading) go({ name: 'journal' }, true); }, [route, item, notes.length, loading]);
   const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name;
   const activeTab = active === 'tags' ? 'search' : active;
   useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
