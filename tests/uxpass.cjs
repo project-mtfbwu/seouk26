@@ -10,8 +10,9 @@ fs.mkdirSync(OUT, { recursive: true });
 const SCREENS = [
   ['journal', '#/', '.feed', []],
   ['habits', '#/habits', '.hb-card', ['.fab']],
-  ['habit editor', '#/habit-edit/new', '.hb-form', ['.hdr .pill-btn']],
-  ['habit editor, bottom', '#/habit-edit/new', '.hb-form', ['.hb-form .pill-btn.big'], 'bottom'],
+  ['habit editor', '#/habit-edit/new', '.he-body', ['.hdr .tk-save', '.he-bar .pill-btn']],
+  ['habit editor, bottom', '#/habit-edit/new', '.he-body', ['.he-bar .pill-btn'], 'bottom'],
+  ['habit editor, existing', 'HABITEDIT', '.he-step', ['.hdr .tk-save', '.he-bar .pill-btn']],
   ['habit detail', 'HABIT', '.hb-hero, .hb-stats', []],
   ['calendar', '#/calendar', '.cal-day', []],
   ['ask', '#/ask', '.ins-card', []],
@@ -41,12 +42,21 @@ const SCREENS = [
     });
     const habitId = await p.evaluate(() => window.__sk.getState().habits[0].id);
     for (const [name, hash, wait, primary, where] of SCREENS) {
-      await p.evaluate((h) => { location.hash = h; }, hash === 'HABIT' ? `#/habit/${habitId}` : hash);
+      await p.evaluate((h) => { location.hash = h; }, hash === 'HABIT' ? `#/habit/${habitId}` : hash === 'HABITEDIT' ? `#/habit-edit/${habitId}` : hash);
       await p.waitForSelector(wait, { timeout: 10000 });
       await p.waitForTimeout(400);
       if (where === 'bottom') { await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(300); }
       total += (await uxCheck(p, `${name} (${scheme})`, { primary })).length;
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
+    }
+    // the editor's sheets
+    await p.evaluate((id) => { location.hash = `#/habit-edit/${id}`; }, habitId);
+    await p.waitForSelector('.he-step');
+    for (const [name, open, sel] of [['step sheet', () => p.locator('.he-step').first().click(), '.tsheet'], ['time sheet', () => p.locator('.he-row', { hasText: 'Time' }).click(), '.tsheet'], ['repeat sheet', () => p.locator('.he-row', { hasText: 'Repeat' }).click(), '.tsheet']]) {
+      await open(); await p.waitForSelector(sel); await p.waitForTimeout(350);
+      total += (await uxCheck(p, `${name} (${scheme})`, { primary: ['.tsheet .pill-btn'], scope: '.tsheet' })).length;
+      await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
+      await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
     await ctx.close();
   }

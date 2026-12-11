@@ -1,28 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flame, Layers, Link2,
-  Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Settings2, SkipForward, Sparkles, Timer, Trash2, X,
+  Archive, ArchiveRestore, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flame, Layers, Link2,
+  Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Settings2, SkipForward, Timer, Trash2,
 } from 'lucide-react';
 import { addDays, parseYmd, weekStart } from '../lib/calendar';
 import { go, back } from '../lib/router';
 import { getState, useStore } from '../lib/store';
-import { newId } from '../lib/types';
 import { toast } from '../lib/ui';
 import {
   counts, dayStatus, dueToday, habitStats, K, minutesDone, minutesOf, on, orderForDay, progress, repeatLabel, scheduledOn,
-  stepsFor, TEMPLATES, weekCount, weekOf, type DayMarks, type Habit, type HabitStep, type MarksOf, type Repeat, type Status, type StepType,
+  stepsFor, TEMPLATES, weekCount, weekOf, type DayMarks, type Habit, type MarksOf, type Status, type StepType,
 } from '../lib/habits';
 import {
-  createHabit, deleteHabit, duplicateHabit, fromTemplate, getHabit, habitToday, saveHabit, seedStarterHabits, setHabitPrefs,
+  deleteHabit, duplicateHabit, fromTemplate, habitToday, saveHabit, seedStarterHabits, setHabitPrefs,
   setMinimum, setSkip, toggleAll, toggleStep, useHabitData, useHabitPrefs,
 } from '../lib/habitStore';
 import { Header } from './Header';
 import { SessionPlayer } from './HabitSession';
-import { suggestSteps } from '../lib/habitAi';
-import { useAi } from '../lib/ai';
-import { ReminderField } from './HabitReminder';
 
-const COLORS: { id: string; label: string; css: string }[] = [
+export const COLORS: { id: string; label: string; css: string }[] = [
   { id: 'accent', label: 'Blue', css: 'var(--accent)' },
   { id: 'journal', label: 'Teal', css: 'var(--kind-journal)' },
   { id: 'note', label: 'Gold', css: 'var(--kind-note)' },
@@ -31,8 +27,8 @@ const COLORS: { id: string; label: string; css: string }[] = [
   { id: 'due', label: 'Orange', css: 'var(--kind-due)' },
 ];
 export const colorCss = (id: string) => COLORS.find((c) => c.id === id)?.css ?? 'var(--accent)';
-const ICONS = ['🧘', '🗣️', '📚', '🏃', '💧', '✍️', '🎧', '🛏️', '🍎', '🎸', '🙏', '💪', '🧠', '☀️', '🌙', '📵'];
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const ICONS = ['🧘', '🗣️', '📚', '🏃', '💧', '✍️', '🎧', '🛏️', '🍎', '🎸', '🙏', '💪', '🧠', '☀️', '🌙', '📵'];
+export const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fmtDay = (d: string) => parseYmd(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtTime = (t?: string) => {
   if (!t) return 'Anytime';
@@ -431,140 +427,8 @@ function HabitGrid({ h, marks, today }: { h: Habit; marks: MarksOf; today: strin
 // =============================================================================================
 // Editor
 // =============================================================================================
-export function HabitEditor({ id }: { id: string }) {
-  const existing = id === 'new' ? undefined : getHabit(id);
-  const allHabits = useStore((s) => s.habits);
-  const ai = useAi();
-  const [h, setH] = useState<Habit>(() => existing ?? ({
-    id: '', kind: 'habit', title: '', icon: '✨', color: 'accent', time: '07:00', repeat: { kind: 'daily' }, start: habitToday(), steps: [],
-    remind: { on: false, before: 0 }, createdAt: 0, updatedAt: 0,
-  } as Habit));
-  const [target, setTarget] = useState(15);
-  const [context, setContext] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (p: Partial<Habit>) => setH((x) => ({ ...x, ...p }));
-  const setStep = (i: number, p: Partial<HabitStep>) => set({ steps: h.steps.map((s, j) => (j === i ? { ...s, ...p } : s)) });
-  const move = (i: number, d: number) => { const s = h.steps.slice(); const [x] = s.splice(i, 1); s.splice(i + d, 0, x); set({ steps: s }); };
-  const others = allHabits.filter((x) => x.id !== h.id && !x.trashed && !x.archived && !stacksOn(x, h.id, allHabits));
-  const total = minutesOf(h);
-
-  function saveIt() {
-    const clean = { ...h, title: h.title.trim() || 'New habit', steps: h.steps.filter((s) => s.title.trim()).map((s) => ({ ...s, title: s.title.trim(), min: Math.max(0, Math.round(s.min || 0)) })) };
-    if (existing) { saveHabit(clean); toast('Saved'); back({ name: 'habit', id: h.id }); }
-    else { const { id: _drop, createdAt: _c, updatedAt: _u, ...rest } = clean; const n = createHabit(rest); toast('Habit added'); go({ name: 'habit', id: n.id }, true); }
-  }
-  async function suggest() {
-    setBusy(true);
-    try {
-      const steps = await suggestSteps(h.title || 'New habit', target, context);
-      set({ steps: steps.map((s) => ({ id: newId('s'), title: s.title, min: s.min, type: s.type })) });
-      toast('Steps suggested · edit them as you like');
-    } catch (e) { toast(`Couldn't suggest steps: ${(e as Error).message}`); }
-    finally { setBusy(false); }
-  }
-
-  return (
-    <section className="view habit-edit">
-      <Header title={existing ? 'Edit habit' : 'New habit'} onBack={() => back({ name: existing ? 'habit' : 'habits', id: h.id } as never)}
-        right={<button className="pill-btn" onClick={saveIt}>Save</button>} />
-      <div className="hb-form">
-        {!existing && (
-          <div className="hb-templates" aria-label="Start from a template">
-            {TEMPLATES.map((t) => (
-              <button key={t.title} className="chip-btn" onClick={() => set({ title: t.title, icon: t.icon, color: t.color, time: t.time, minimum: t.minimum, steps: t.steps.map(([title, min, type]) => ({ id: newId('s'), title, min, type: type ?? 'check' })) })}>{t.icon} {t.title}</button>
-            ))}
-          </div>
-        )}
-        <div className="hb-name">
-          <input className="hb-emoji" value={h.icon} onChange={(e) => set({ icon: [...e.target.value].slice(-2).join('') || '✨' })} aria-label="Icon (emoji)" />
-          <input className="hb-title-in" value={h.title} onChange={(e) => set({ title: e.target.value })} placeholder="Habit name, e.g. Speaking practice" aria-label="Habit name" autoFocus={!existing} />
-        </div>
-        <div className="hb-icons" aria-label="Pick an icon">{ICONS.map((i) => <button key={i} className={h.icon === i ? 'on' : ''} onClick={() => set({ icon: i })} aria-label={`Icon ${i}`}>{i}</button>)}</div>
-        <div className="hb-colors" role="radiogroup" aria-label="Colour">
-          {COLORS.map((c) => <button key={c.id} role="radio" aria-checked={h.color === c.id} aria-label={c.label} className={h.color === c.id ? 'on' : ''} style={{ ['--c' as string]: c.css }} onClick={() => set({ color: c.id })} />)}
-        </div>
-
-        <fieldset className="hb-field"><legend>Repeat</legend>
-          <div className="seg" role="radiogroup">
-            {([['daily', 'Every day'], ['weekdays', 'On days'], ['weekly', 'Times a week'], ['interval', 'Every N days']] as const).map(([k, l]) => (
-              <button key={k} role="radio" aria-checked={h.repeat.kind === k} className={h.repeat.kind === k ? 'on' : ''}
-                onClick={() => set({ repeat: (k === 'daily' ? { kind: k } : k === 'weekdays' ? { kind: k, days: [1, 2, 3, 4, 5] } : k === 'weekly' ? { kind: k, times: 3 } : { kind: k, every: 2 }) as Repeat })}>{l}</button>
-            ))}
-          </div>
-          {h.repeat.kind === 'weekdays' && (
-            <div className="hb-dows">
-              {DOW.map((d, i) => { const r = h.repeat as { kind: 'weekdays'; days: number[] }; const onDay = r.days.includes(i); return (
-                <button key={d} aria-pressed={onDay} className={onDay ? 'on' : ''} onClick={() => set({ repeat: { kind: 'weekdays', days: onDay ? r.days.filter((x) => x !== i) : [...r.days, i].sort() } })}>{d}</button>
-              ); })}
-            </div>
-          )}
-          {h.repeat.kind === 'weekly' && <label className="field inline"><input type="number" min={1} max={7} value={h.repeat.times} onChange={(e) => set({ repeat: { kind: 'weekly', times: Math.min(7, Math.max(1, Number(e.target.value) || 1)) } })} /><span>times a week, any days</span></label>}
-          {h.repeat.kind === 'interval' && <label className="field inline"><span>Every</span><input type="number" min={1} max={30} value={h.repeat.every} onChange={(e) => set({ repeat: { kind: 'interval', every: Math.min(30, Math.max(1, Number(e.target.value) || 1)) } })} /><span>days from the start date</span></label>}
-        </fieldset>
-
-        <fieldset className="hb-field"><legend>When</legend>
-          <div className="field inline">
-            <label className="switch-row"><input type="checkbox" checked={!h.time} onChange={(e) => set({ time: e.target.checked ? undefined : '07:00' })} /> Anytime</label>
-            {h.time && <input type="time" value={h.time} onChange={(e) => set({ time: e.target.value || undefined })} aria-label="Time" />}
-          </div>
-          <label className="field"><span>After (stack it on something you already do)</span>
-            <select value={h.after?.habitId ? `h:${h.after.habitId}` : h.after?.text ? 'text' : ''} onChange={(e) => {
-              const v = e.target.value;
-              set({ after: v.startsWith('h:') ? { habitId: v.slice(2) } : v === 'text' ? { text: h.after?.text || 'Morning tea' } : undefined });
-            }}>
-              <option value="">Nothing</option>
-              {others.map((o) => <option key={o.id} value={`h:${o.id}`}>{o.icon} {o.title}</option>)}
-              <option value="text">Something else…</option>
-            </select>
-          </label>
-          {h.after?.text !== undefined && !h.after?.habitId && <input className="hb-input" value={h.after.text} onChange={(e) => set({ after: { text: e.target.value } })} placeholder="e.g. after brushing my teeth" aria-label="After what" />}
-          <label className="field"><span>Start date</span><input type="date" value={h.start} onChange={(e) => e.target.value && set({ start: e.target.value })} /></label>
-        </fieldset>
-
-        <fieldset className="hb-field"><legend>Steps {total > 0 && <small>· {total} min</small>}</legend>
-          <ol className="hb-step-edit">
-            {h.steps.map((s, i) => (
-              <li key={s.id}>
-                <input value={s.title} onChange={(e) => setStep(i, { title: e.target.value })} placeholder="Step headline" aria-label={`Step ${i + 1}`} />
-                <input type="number" min={0} max={240} value={s.min} onChange={(e) => setStep(i, { min: Number(e.target.value) })} aria-label={`Minutes for step ${i + 1}`} />
-                <select value={s.type} onChange={(e) => setStep(i, { type: e.target.value as StepType })} aria-label={`Kind of step ${i + 1}`}>
-                  <option value="check">Tick</option><option value="timer">Timer</option><option value="record">Record</option>
-                </select>
-                <span className="hb-step-btns">
-                  <button onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up"><ArrowUp /></button>
-                  <button onClick={() => move(i, 1)} disabled={i === h.steps.length - 1} aria-label="Move down"><ArrowDown /></button>
-                  <button onClick={() => set({ steps: h.steps.filter((_, j) => j !== i) })} aria-label="Remove step"><X /></button>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <button className="link-btn" onClick={() => set({ steps: [...h.steps, { id: newId('s'), title: '', min: 5, type: 'timer' }] })}><Plus /> Add step</button>
-          <div className="hb-ai">
-            <p className="small"><Sparkles /> <b>Suggest step headlines</b>: only short headlines and minutes. You do the practice.</p>
-            <div className="field inline">
-              <input type="number" min={2} max={180} value={target} onChange={(e) => setTarget(Number(e.target.value) || 15)} aria-label="Total minutes" /><span>min total</span>
-            </div>
-            <input className="hb-input" value={context} onChange={(e) => setContext(e.target.value)} placeholder="Context, e.g. calm voice, business conversations" aria-label="Context for suggestions" />
-            <button className="pill-btn" disabled={busy || !ai.enabled || !h.title.trim()} onClick={() => void suggest()}>{busy ? 'Thinking…' : <><Sparkles /> Suggest steps</>}</button>
-            {!ai.enabled && <p className="muted small">Turn on AI in Settings to use this. Templates above work without AI.</p>}
-          </div>
-        </fieldset>
-
-        <fieldset className="hb-field"><legend>Minimum on a bad day</legend>
-          <input className="hb-input" value={h.minimum ?? ''} onChange={(e) => set({ minimum: e.target.value || undefined })} placeholder="e.g. Record yourself for 1 minute" aria-label="Minimum version" />
-          <p className="muted small">Doing just this still counts as done, and is counted as a bad day so you can see it.</p>
-        </fieldset>
-
-        <ReminderField h={h} onChange={(remind) => set({ remind })} />
-
-        <button className="pill-btn big" onClick={saveIt}>{existing ? 'Save habit' : 'Add habit'}</button>
-      </div>
-    </section>
-  );
-}
-
 /** Would stacking `h` after `candidate` make a loop? */
-function stacksOn(candidate: Habit, id: string, all: Habit[]): boolean {
+export function stacksOn(candidate: Habit, id: string, all: Habit[]): boolean {
   let cur: Habit | undefined = candidate;
   for (let i = 0; cur && i < 50; i++) { if (cur.after?.habitId === id) return true; cur = all.find((x) => x.id === cur!.after?.habitId); }
   return false;

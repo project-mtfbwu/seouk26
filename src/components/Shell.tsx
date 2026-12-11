@@ -20,7 +20,8 @@ import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
 import { VoiceNote } from './VoiceNote';
 import { AskView } from './Ask';
-import { HabitDetail, HabitEditor, HabitStackView } from './Habits';
+import { HabitDetail, HabitStackView } from './Habits';
+import { HabitEditor } from './HabitEditor';
 
 const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },

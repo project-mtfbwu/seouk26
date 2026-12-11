@@ -66,16 +66,21 @@ const card = (p, title) => p.locator('.hb-card', { has: p.locator('.hb-title', {
   // ---- 4. editor: new weekday habit with steps; duplicate ----
   await p.evaluate(() => { location.hash = '#/habit-edit/new'; });
   await p.getByRole('textbox', { name: 'Habit name' }).fill('Evening walk');
-  await p.getByRole('radio', { name: 'On days' }).click();
+  await p.locator('.he-row', { hasText: 'Repeat' }).click();
+  await p.getByRole('radio', { name: 'On certain days' }).click();
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
   const pressed = await p.getByRole('button', { name: dow, exact: true }).getAttribute('aria-pressed');
   if (pressed !== 'true') await p.getByRole('button', { name: dow, exact: true }).click();
+  await p.getByRole('dialog', { name: 'Repeat' }).getByRole('button', { name: 'Done' }).click();
   await p.getByRole('button', { name: 'Add step' }).click();
-  await p.getByRole('textbox', { name: 'Step 1' }).fill('Walk around the block');
+  await p.fill('#he-step-t', 'Walk around the block');
+  await p.getByRole('dialog', { name: 'Add step' }).getByRole('button', { name: 'Add', exact: true }).click();
   await p.getByRole('button', { name: 'Add step' }).click();
-  await p.getByRole('textbox', { name: 'Step 2' }).fill('Note one thing you saw');
-  await p.getByRole('combobox', { name: 'Kind of step 2' }).selectOption('check');
-  await p.getByRole('textbox', { name: 'Minimum version' }).fill('Step outside for 2 minutes');
+  await p.fill('#he-step-t', 'Note one thing you saw');
+  await p.getByRole('radio', { name: /^Tick/ }).click();
+  await p.getByRole('dialog', { name: 'Add step' }).getByRole('button', { name: 'Add', exact: true }).click();
+  ok(await p.locator('.he-step').count() === 2, 'editor: steps added from the step sheet show as rows');
+  await p.getByPlaceholder('e.g. Record yourself for 1 minute').fill('Step outside for 2 minutes');
   await shot(p, '5-editor');
   await p.getByRole('button', { name: 'Add habit' }).click();
   await p.waitForFunction(() => location.hash.startsWith('#/habit/'));
