@@ -12,6 +12,7 @@ import { api } from './api';
 import { getState, onStoreChange } from './store';
 import { minutesOf } from './habits';
 import { fmtTime, taskSchedule } from './tasks';
+import { getPrefs } from './overviewStore';
 
 const labelsDb = typeof indexedDB !== 'undefined' ? createStore('seouk26-push', 'kv') : (undefined as never);
 
@@ -87,6 +88,14 @@ export async function syncSchedule(force = false) {
     const after = h.after?.habitId ? habits.find((x) => x.id === h.after!.habitId)?.title : h.after?.text;
     labels[reminderId(h.id)] = { title: `${h.icon} ${h.title}`, body: [h.remind.before ? `In ${h.remind.before} min` : 'Now', minutesOf(h) ? `${minutesOf(h)} min` : '', after ? `after ${after}` : ''].filter(Boolean).join(' · ') };
   }
+  // morning review: a daily notification at the chosen time; the review itself is made when the app opens
+  const morning = getPrefs().morning;
+  if (morning?.on && /^\d\d:\d\d$/.test(morning.time)) {
+    const [mh, mm] = morning.time.split(':').map(Number);
+    const rid = reminderId('morning-review');
+    items.push({ rid, minute: mh * 60 + mm, days: 127 });
+    labels[rid] = { title: '☀️ Your morning review is ready', body: 'Today and this week, in one place', url: '/#/ask' };
+  }
   // task reminders: one-shot, keyed by list, task and due moment, so a changed time gets a fresh id
   const tasks = taskSchedule(st.notes.filter((n) => n.kind === 'task'), reminderId);
   for (const x of tasks) labels[x.rid] = {
@@ -106,14 +115,14 @@ export async function syncSchedule(force = false) {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-let lastHabits: unknown, lastNotes: unknown;
+let lastHabits: unknown, lastNotes: unknown, lastExtras: unknown;
 /** Keep the server schedule in step with habits and tasks, from any device. */
 export function startPushSync() {
   void refreshPushStatus().catch(() => undefined);
   onStoreChange(() => {
-    const { habits, notes } = getState();
-    if (habits === lastHabits && notes === lastNotes) return;
-    lastHabits = habits; lastNotes = notes;
+    const { habits, notes, extras } = getState();
+    if (habits === lastHabits && notes === lastNotes && extras === lastExtras) return;
+    lastHabits = habits; lastNotes = notes; lastExtras = extras;
     clearTimeout(timer);
     timer = setTimeout(() => void syncSchedule(), 1500);
   });

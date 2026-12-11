@@ -76,6 +76,7 @@ export const api = {
     return res.json() as Promise<{ vectors: string[]; dims: number; model: string }>;
   },
   /** Streams the answer; calls onText with each new piece. */
+  async overview(keys: Keys, payload: object) { return (await signed(keys, 'POST', '/api/ai/overview', utf8ToBytes(JSON.stringify(payload)))).json() as Promise<{ text?: string; error?: string }>; },
   async chat(keys: Keys, payload: object, onText: (piece: string) => void, signal?: AbortSignal) {
     const res = await signed(keys, 'POST', '/api/ai/chat', utf8ToBytes(JSON.stringify(payload)), signal);
     const reader = res.body!.getReader();

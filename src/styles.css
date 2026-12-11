@@ -1095,3 +1095,81 @@ button.he-row:hover { background: var(--bg-hover); }
 .tsheet .hb-colors { margin: 8px 0; }
 .tk-sheet-h svg { width: 18px; height: 18px; vertical-align: -3px; }
 .he-step-in { resize: none; field-sizing: content; font-family: inherit; line-height: 1.35; }
+
+/* ---------- Ask: Overview + Chat ---------- */
+.ov { display: grid; gap: 12px; padding: 12px 16px 24px; }
+.ov-seg { justify-self: start; }
+.ov-seg button { min-height: 32px; }
+.ov .ins-card h2 { margin-right: 0; }
+.ov h2 svg.lucide { width: 18px; height: 18px; color: var(--fg-link); align-self: center; }
+.ov-sum-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ov-sum-top h2 { margin-bottom: 6px; }
+.ov-sum-top .icon-btn { margin: -6px -8px 0 0; color: var(--fg-muted); }
+.ov-head { margin: 0 0 8px; font-size: var(--size-lg); font-weight: 700; line-height: 1.35; }
+.ov-bullets { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.ov-next { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--bg-surface); }
+.ov-next b { margin-right: 6px; }
+.ov-meta { margin: 0; color: var(--fg-muted); font-size: var(--size-xs); min-height: 1em; }
+.ov-ask { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; min-height: 32px; font-weight: 600; font-size: var(--size-sm); color: var(--fg-link); }
+.ov-ask svg.lucide { width: 15px; height: 15px; }
+.ov-skel { display: grid; gap: 8px; margin: 4px 0 10px; }
+.ov-skel i { display: block; height: 12px; border-radius: 6px; background: var(--bg-chip); animation: ov-pulse 1.2s ease-in-out infinite; }
+.ov-skel i:nth-child(1) { width: 85%; } .ov-skel i:nth-child(2) { width: 70%; } .ov-skel i:nth-child(3) { width: 55%; }
+@keyframes ov-pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .ov-skel i { animation: none; } }
+.ov-checks { list-style: none; margin: 0; padding: 0; }
+.ov-checks li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--border-hairline); }
+.ov-checks li:first-child { border-top: 0; }
+.ov-checks a { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0; color: var(--fg-default); }
+.ov-checks a.done { color: var(--fg-muted); text-decoration: line-through; }
+.ov-checks small { color: var(--fg-muted); font-size: var(--size-xs); text-decoration: none; }
+.ov-checks small.danger { color: var(--danger); }
+.ov-tick { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--fg-muted); color: var(--fg-on-accent); transition: background var(--motion-fast); }
+.ov-tick.on { background: var(--accent); border-color: var(--accent); }
+.ov-tick svg.lucide { width: 15px; height: 15px; }
+.ov-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.ov-tags small { color: var(--fg-muted); }
+.ov-habits { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ov-habits li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+.ov-habits a { color: var(--fg-default); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ov-habits small { color: var(--fg-muted); font-size: var(--size-xs); }
+.ov-bar { grid-column: 1 / -1; grid-row: 2; height: 6px; border-radius: 3px; background: var(--bg-chip); overflow: hidden; }
+.ov-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.ov-habits small { grid-column: 2; grid-row: 1; }
+.ov-morning { display: grid; gap: 10px; }
+.ov-morning h2 { margin-bottom: 0; }
+.ov-morning .field { max-width: 200px; }
+.ov-morning p { margin: 0; }
+.chat-empty { display: grid; gap: 20px; padding: 24px 16px; }
+.chat-hello { text-align: center; }
+.chat-hello svg.lucide { width: 28px; height: 28px; color: var(--fg-link); }
+.chat-hello h2 { margin: 6px 0 4px; font-size: var(--size-xl); font-weight: 800; }
+.chat-hello p { margin: 0; }
+.chat-sugg { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.chat-sugg button { min-height: 36px; padding: 6px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border-hairline); font-size: var(--size-sm); color: var(--fg-default); text-align: left; }
+@media (hover: hover) { .chat-sugg button:hover, .chat-item:hover { background: var(--bg-hover); } }
+.chat-recent h3 { margin: 0 0 6px; font-size: var(--size-sm); color: var(--fg-muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.chat-recent ul { list-style: none; margin: 0; padding: 0; }
+.chat-recent li { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--border-hairline); }
+.chat-recent li:first-child { border-top: 0; }
+.chat-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-radius: 8px; text-align: left; color: var(--fg-default); }
+.chat-item svg.lucide { width: 18px; height: 18px; color: var(--fg-muted); flex: none; }
+.chat-item span { display: flex; flex-direction: column; min-width: 0; }
+.chat-item b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item small { color: var(--fg-muted); font-size: var(--size-xs); }
+.chat-top { display: flex; justify-content: flex-end; padding: 4px 12px 0; }
+.chat-top .text-btn svg.lucide { width: 16px; height: 16px; }
+@media (pointer: coarse) {
+  .ov-tick { width: 44px; height: 44px; border: 0; position: relative; margin: 0 -10px; }
+  .ov-tick::before { content: ''; position: absolute; inset: 10px; border-radius: 50%; border: 2px solid var(--fg-muted); }
+  .ov-tick.on::before { background: var(--accent); border-color: var(--accent); }
+  .ov-tick svg.lucide { position: relative; }
+  .ov-tick.on { background: none; }
+  .ov-ask, .ov-seg button, .chat-sugg button { min-height: 44px; }
+  .ov-habits a { display: flex; align-items: center; min-height: 44px; }
+  .cite { min-width: 24px; height: 24px; }
+}
+@media (max-width: 700px) { .ov { padding-bottom: calc(var(--layout-tabbar) + 24px + env(safe-area-inset-bottom)); } }
+.cite-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; margin-left: 3px; border-radius: 8px; background: var(--bg-chip); font-size: 10px; font-weight: 700; line-height: 1; vertical-align: 4px; }
+.ov-sum .sources { margin: 0 0 8px; }
+@media (pointer: coarse) { .src { min-height: 44px; } }

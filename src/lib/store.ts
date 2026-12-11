@@ -24,6 +24,8 @@ interface State {
   /** HabitStack rows: habit definitions and their monthly tick logs (also encrypted rows) */
   habits: Habit[];
   hlogs: HabitLog[];
+  /** AI overviews ('digest') and saved chats ('chat'): encrypted rows that are never listed as notes */
+  extras: Note[];
   sync: SyncState;
   syncError?: string;
   pendingUploads: number;
@@ -33,7 +35,7 @@ interface State {
   loading?: boolean;
 }
 
-let state: State = { keys: null, notes: [], folders: [], habits: [], hlogs: [], sync: 'idle', pendingUploads: 0, ready: false };
+let state: State = { keys: null, notes: [], folders: [], habits: [], hlogs: [], extras: [], sync: 'idle', pendingUploads: 0, ready: false };
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 
@@ -49,16 +51,17 @@ let lastSeq = 0;
 const k = (s: string) => `${state.keys!.pubkeyHex.slice(0, 16)}:${s}`;
 
 const isFolder = (n: Note) => (n.kind as string) === 'folder';
-const SPECIAL = new Set(['folder', 'habit', 'hlog']);
+const SPECIAL = new Set(['folder', 'habit', 'hlog', 'digest', 'chat']);
 const publish = () => {
   const all = [...notes.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-  const list: Note[] = [], folders: Note[] = [], habits: Habit[] = [], hlogs: HabitLog[] = [];
+  const list: Note[] = [], folders: Note[] = [], habits: Habit[] = [], hlogs: HabitLog[] = [], extras: Note[] = [];
   for (const n of all) {
     const kind = n.kind as string;
     if (!SPECIAL.has(kind)) list.push(n);
     else if (kind === 'folder') folders.push(n);
     else if (kind === 'habit') habits.push(n as unknown as Habit);
-    else hlogs.push(n as unknown as HabitLog);
+    else if (kind === 'hlog') hlogs.push(n as unknown as HabitLog);
+    else extras.push(n);
   }
   // keep array identity when nothing in a group changed, so habit screens don't redraw on every note edit
   const same = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -66,6 +69,7 @@ const publish = () => {
     notes: list, folders,
     habits: same(state.habits, habits) ? state.habits : habits,
     hlogs: same(state.hlogs, hlogs) ? state.hlogs : hlogs,
+    extras: same(state.extras, extras) ? state.extras : extras,
     pendingUploads: pendingBlobs.size,
   });
 };
@@ -137,14 +141,14 @@ function clearSession() {
 
 export function lock() {
   clearSession();
-  emit({ keys: null, notes: [], folders: [], habits: [], hlogs: [], ready: true, sync: 'idle' });
+  emit({ keys: null, notes: [], folders: [], habits: [], hlogs: [], extras: [], ready: true, sync: 'idle' });
 }
 
 /** Open a different vault in place (keys stay set until the new ones are derived, so the app never shows an empty state). */
 export async function switchVault(phrase: string) {
   await deriveKeys(phrase); // throws on a bad phrase before anything is cleared
   clearSession();
-  emit({ notes: [], folders: [], habits: [], hlogs: [], sync: 'idle' });
+  emit({ notes: [], folders: [], habits: [], hlogs: [], extras: [], sync: 'idle' });
   await unlock(phrase, true);
 }
 
@@ -172,7 +176,7 @@ export function createNote(kind: Kind, init: Partial<Note> = {}): Note {
  * the row still gets a fresh sync timestamp, but the note's own "edited" time and
  * so its place in lists stay where they were.
  */
-export function save(note: Note, opts: { silent?: boolean } = {}) {
+export function save(note: Note, opts: { silent?: boolean; now?: boolean } = {}) {
   const prev = rows[note.id]?.updated_at ?? 0;
   const n = opts.silent ? note : { ...note, updatedAt: Math.max(Date.now(), note.updatedAt + 1) };
   const rowTime = Math.max(Date.now(), n.updatedAt, prev + 1);
@@ -181,6 +185,7 @@ export function save(note: Note, opts: { silent?: boolean } = {}) {
   dirty.add(n.id);
   publish();
   schedulePersist();
+  if (opts.now) flushPersist(); // paid for with a network round trip (AI answers): to disk now, not 200 ms later
   scheduleSync();
   return n;
 }

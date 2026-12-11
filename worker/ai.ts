@@ -82,6 +82,19 @@ Reply with JSON only, exactly these keys:
  "mood": the writer's overall feeling as an integer 1-5 (1 very low, 2 low, 3 neutral or mixed, 4 good, 5 very good), or null if no feeling is expressed}
 Translate meaning, not word by word. Keep names. Do not add anything.`;
 
+const OVERVIEW_SYSTEM = (period: string, today: string) => `You write a short overview of the user's own private journal, for them, covering ${period}. Today is ${today}.
+Rules:
+- Use ONLY the FACTS and ENTRIES given. Never state a number that is not in FACTS.
+- Describe; do not judge or praise (no "productive", "great", "amazing"). No therapy talk.
+- Write 3 to 5 bullets that cover what is in FACTS: what you did, mood, each habit, tasks due or overdue. Skip a topic that FACTS do not mention.
+- Only if FACTS show at most one entry and no mood, say it is early days, in the headline, and write 1 to 3 bullets.
+- A bullet that comes from an entry ends with that entry's number, like [2]. FACTS are not entries: never cite a number for them.
+- Second person, plain English, short sentences. Entries may mix English with Hindi, Tamil or Bengali; write in English.
+Reply in exactly this format and nothing else:
+HEADLINE: <one sentence, at most 20 words, about what stands out; never the date>
+- <bullet, at most 22 words>
+NEXT: <one gentle, specific suggestion for the rest of ${period}>`;
+
 const CHAT_SYSTEM = (today: string) => `You are the private assistant inside the user's own encrypted journal app. Today is ${today}.
 Answer ONLY from the FACTS and ENTRIES provided.
 - FACTS are exact numbers computed by the app. When the question is about amounts, days, regularity, mood or plans, state the relevant numbers from FACTS word for word. Never recompute or invent numbers.
@@ -205,6 +218,26 @@ export function aiRoutes() {
       return b64(Uint8Array.from(Int8Array.from(v, (x) => Math.max(-127, Math.min(127, Math.round((x / norm) * 127))))));
     });
     return c.json({ vectors, dims: r.data?.[0]?.length ?? 0, model: MODELS.embed });
+  });
+
+  /** {period, today, facts, entries:[{n,date,text}]} → {text}: the Ask → Overview summary (plain-text sections; the app parses and checks it). */
+  ai.post('/overview', async (c) => {
+    const b = json<{ period?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[] }>(c.get('body'));
+    const period = ['today', 'this week', 'this month'].includes(String(b?.period)) ? String(b!.period) : 'this week';
+    const over = await meter(c.env, c.get('pubkey'));
+    if (over) return c.json({ error: over }, 429);
+    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 10)
+      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 40)}: ${clip(e.text, 900)}`).join('\n');
+    const r = await c.env.AI.run(MODELS.llm, {
+      messages: [
+        { role: 'system', content: OVERVIEW_SYSTEM(period, clip(b?.today, 60) || new Date().toDateString()) },
+        { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES:\n${entries || '(none)'}` },
+      ],
+      max_tokens: 350, temperature: 0.2,
+    } as never) as { response?: unknown };
+    const text = typeof r.response === 'string' ? r.response : '';
+    if (!text.trim()) return c.json({ error: 'empty reply' }, 502);
+    return c.json({ text, model: MODELS.llm });
   });
 
   /** {question, today, facts, entries:[{n,date,text}], history} → server-sent events, Workers AI format. */

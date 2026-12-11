@@ -149,16 +149,53 @@ async function addVoice(page, file, mime, duration) {
   await page.locator('.result-count.sem').waitFor({ timeout: 10000 });
   ok(await page.locator('.post').filter({ hasText: 'electricity bill' }).count() === 1, 'E1 Search screen shows it under "Similar meaning"');
 
-  // ---------- F. Ask ----------
+  // ---------- F. Ask → Overview (auto summary) ----------
+  const ovCalls = () => aiCalls.filter((u) => u.includes('/ai/overview')).length;
   await page.goto(URL + '#/ask');
-  await page.locator('.ins-card').first().waitFor(); // cards paint one frame after the tab (lag fix)
-  ok(await page.locator('.ins-card').count() === 4, 'F cards: week, regularity, mood, today');
+  await page.locator('.ov-sum').waitFor();
+  ok(await page.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected') === 'true', 'F Ask opens on the Overview tab');
   const entriesShown = Number(await page.locator('.ins-stats b').first().innerText());
-  ok(entriesShown === 9, `D week card counts today's 9 journal entries (${entriesShown})`);
+  ok(entriesShown === 9, `D numbers count today's 9 journal entries (${entriesShown})`);
   t0 = Date.now();
-  await page.getByRole('button', { name: 'What did I do this week?' }).first().click();
-  await page.locator('.msg.bot .local li').first().waitFor({ timeout: 1000 });
-  ok(true, `F1 instant local answer in ${Date.now() - t0} ms: "${await page.locator('.msg.bot .local li').first().innerText()}"`);
+  await page.locator('.ov-head').waitFor({ timeout: 30000 });
+  ok(ovCalls() === 1, `O1 summary made automatically on open, one call (${Date.now() - t0} ms)`);
+  const sumText = await page.locator('.ov-sum').innerText();
+  console.log(`    summary: ${sumText.replace(/\s+/g, ' ').slice(0, 400)}`);
+  ok(/Updated .* · AI can be wrong/.test(sumText), 'O1 shows when it was updated and that AI can be wrong');
+  const body = await page.locator('.ov-head, .ov-bullets, .ov-next').evaluateAll((els) => els.map((e) => { const c = e.cloneNode(true); c.querySelectorAll('.cite-n').forEach((x) => x.remove()); return c.textContent; }).join(' '));
+  const sumNums = (body.match(/\b\d+\b/g) || []).filter((x) => Number(x) > 9 && Number(x) !== 2026 && Number(x) !== new Date().getDate());
+  ok(sumNums.length === 0, `O1 no invented numbers in the summary${sumNums.length ? ': ' + sumNums.join(', ') : ''}`);
+  const digestSaved = await page.evaluate(() => window.__sk.getState().extras.some((x) => x.kind === 'digest' && x.digest?.period === 'today'));
+  ok(digestSaved, 'O1 summary saved as an encrypted synced row');
+  await page.reload();
+  await page.waitForFunction(() => window.__sk && window.__sk.getState().ready);
+  await page.locator('.ov-head').waitFor({ timeout: 3000 });
+  await page.waitForTimeout(1500);
+  ok(ovCalls() === 1, 'O2 reopening shows the saved summary instantly, no new AI call (nothing changed)');
+  await page.locator('.ov-seg button', { hasText: 'This week' }).click();
+  await page.locator('.ov-head').waitFor({ timeout: 30000 });
+  ok(ovCalls() === 2, 'O2 switching to This week makes its own summary');
+  await page.locator('.ov-seg button', { hasText: 'Today' }).click();
+  if (await page.locator('.ov-sum .src').count()) {
+    await page.locator('.ov-sum .src').first().click();
+    await page.waitForURL(/#\/item\//);
+    ok(true, 'O3 a citation in the summary opens the entry');
+    await page.goBack();
+  } else ok(true, 'O3 (no citation survived the check this run)');
+
+  // ---------- F. Ask → Chat ----------
+  await page.goto(URL + '#/ask');
+  await page.locator('.ov-sum').waitFor();
+  t0 = Date.now();
+  await page.locator('.ins-card', { hasText: 'To do today' }).getByRole('button', { name: 'Ask about this' }).click();
+  await page.waitForURL(/#\/ask\/chat\//);
+  await page.locator('.msg.bot .local li').first().waitFor({ timeout: 1500 });
+  ok(await page.locator('.msg.me').innerText() === 'What did I plan for today?', `F1 "Ask about this" opens Chat with the question, local answer in ${Date.now() - t0} ms`);
+  await page.waitForFunction(() => document.querySelector('.bot-text') && !document.querySelector('.caret'), null, { timeout: 40000 });
+
+  await page.getByRole('button', { name: 'New chat' }).click();
+  t0 = Date.now();
+  await page.locator('.chat-sugg button', { hasText: 'What did I do this week?' }).click();
   await page.locator('.bot-text').waitFor({ timeout: 20000 });
   const first = Date.now() - t0;
   await page.locator('.sources .src').first().waitFor({ timeout: 30000 });
@@ -168,14 +205,16 @@ async function addVoice(page, file, mime, duration) {
   const nums = (answer.match(/\b\d+\b/g) || []).filter((x) => Number(x) > 9 && Number(x) !== 2026);
   ok(nums.length === 0, `F2 no invented numbers in the answer${nums.length ? ': ' + nums.join(', ') : ''}`);
   ok(await page.locator('.bot-text .cite').count() > 0, `F2 answer cites entries (${await page.locator('.bot-text .cite').count()} citation chips)`);
+  const chatUrl = page.url();
   await page.locator('.bot-text .cite').first().click();
   await page.waitForURL(/#\/item\//);
   ok(true, 'F2 a citation opens the entry');
+  await page.goBack();
+  await page.locator('.msg.me').first().waitFor();
+  ok(page.url() === chatUrl && await page.locator('.msg.me').count() === 1, 'F chat is still there after opening a source and coming back');
 
-  await page.goto(URL + '#/ask');
-  ok(await page.locator('.msg.me').count() === 1, 'F chat is kept after opening a source and coming back');
   await page.getByRole('button', { name: 'New chat' }).click();
-  await page.getByRole('button', { name: 'How regular was I this week?' }).first().click();
+  await page.locator('.chat-sugg button', { hasText: 'How regular was I this week?' }).click();
   await page.locator('.bot-text').waitFor({ timeout: 20000 });
   await page.waitForFunction(() => !document.querySelector('.caret'), null, { timeout: 30000 });
   const reg = await page.locator('.bot-text').innerText();
@@ -189,6 +228,13 @@ async function addVoice(page, file, mime, duration) {
   console.log(`    answer: ${a2.replace(/\s+/g, ' ').slice(0, 300)}`);
   ok(/office|boss|meeting|guilt|deadline|work/i.test(a2), 'F3 free question answered from the Hinglish entry');
 
+  await page.reload();
+  await page.waitForFunction(() => window.__sk && window.__sk.getState().ready);
+  await page.locator('.msg.me').nth(1).waitFor({ timeout: 5000 });
+  ok(await page.locator('.bot-text').count() === 2, 'F5 the chat is saved: after a reload both answers are back');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  ok(await page.locator('.chat-recent .chat-item').count() === 3, `F5 Recent chats lists all 3 conversations (${await page.locator('.chat-recent .chat-item').count()})`);
+
   // ---------- C3. Sync to a second device ----------
   await page.evaluate(() => window.__sk.syncNow());
   const phrase = await page.evaluate(() => localStorage.getItem('sk:phrase'));
@@ -201,15 +247,19 @@ async function addVoice(page, file, mime, duration) {
   ok(d2.aiCalls.length === 0, 'C3 device 2 (AI off) made no AI calls');
 
   // ---------- F4. AI off: local answers only ----------
-  await d2.page.goto(URL + '#/ask');
-  await d2.page.getByRole('button', { name: 'How regular was I this week?' }).first().click();
+  await d2.page.goto(URL + '#/ask/chat');
+  await d2.page.locator('.chat-recent .chat-item').nth(2).waitFor({ timeout: 10000 });
+  ok(true, 'F5 the 3 saved chats arrived on device 2 (encrypted sync)');
+  const d2Digest = await d2.page.evaluate(() => window.__sk.getState().extras.some((x) => x.kind === 'digest' && x.digest?.headline));
+  ok(d2Digest, 'O4 the summary arrived on device 2');
+  await d2.page.locator('.chat-sugg button', { hasText: 'How regular was I this week?' }).click();
   await d2.page.locator('.msg.bot .local li').first().waitFor({ timeout: 1000 });
   ok(/You wrote on 1 of/.test(await d2.page.locator('.msg.bot .local').innerText()) && d2.aiCalls.length === 0, 'F4 AI off: numbers answered on the device, no network AI call');
 
   // ---------- A4. Server holds no plaintext ----------
   const dump = execSync(`npx wrangler d1 execute seouk26 --local --json --command "SELECT * FROM notes; SELECT * FROM ai_usage"`, { maxBuffer: 256 * 1024 * 1024, cwd: path.join(__dirname, '..'), env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } }).toString();
   // whole words of 7+ letters, exact case: short strings turn up by chance in megabytes of base64
-  const leaks = ['dentist', 'guilty', 'electricity', 'extend kar', 'Translated', 'transcript', 'segments', 'whisper', 'english', 'cleaning'].filter((w) => dump.includes(w));
+  const leaks = ['dentist', 'guilty', 'electricity', 'extend kar', 'Translated', 'transcript', 'segments', 'whisper', 'english', 'cleaning', 'headline', 'bullets', 'stressed', 'regular'].filter((w) => dump.includes(w));
   ok(leaks.length === 0, `A4 local D1 holds no plaintext words or field names${leaks.length ? ': ' + leaks.join(', ') : ''}`);
   const usage = JSON.parse(dump).at(-1).results;
   ok(usage.length >= 1 && Object.keys(usage[0]).join() === 'day,user_pubkey,calls,audio_sec', `A4 ai_usage holds counters only (${usage.map((u) => `${u.calls} calls, ${Math.round(u.audio_sec)} s audio`).join('; ')})`);

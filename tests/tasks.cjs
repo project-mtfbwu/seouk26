@@ -162,6 +162,26 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
     ok(shown.some((n) => n.t === 'Call the dentist' && /My Tasks/.test(n.b) && /#\/task\//.test(n.u)), `the notification shows the task and opens it: ${JSON.stringify(shown)}`);
   } else ok(false, 'service worker registration found for push test');
 
+  // ---- morning review (Ask → Overview): daily push that never says what is in the review ----
+  await p.evaluate(() => { location.hash = '#/ask'; });
+  await p.getByLabel('Remind me each morning').check();
+  await p.getByLabel('At').fill('07:15');
+  await p.waitForTimeout(300);
+  await p.evaluate(() => window.__sk.habits.syncSchedule(true));
+  const mrid = await p.evaluate(() => window.__sk.habits.reminderId('morning-review'));
+  const db2 = execSync(`npx wrangler d1 execute seouk26 --local --json --command "SELECT * FROM push_times"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const mrow = JSON.parse(db2)[0].results.find((r) => r.rid === mrid);
+  ok(mrow && mrow.minute === 7 * 60 + 15 && mrow.days === 127, `morning review scheduled daily at 7:15 as an opaque id (${JSON.stringify(mrow)})`);
+  ok(!/morning|review/i.test(db2), 'server schedule does not say what the reminder is');
+  if (reg && mrow) {
+    await cdp.send('ServiceWorker.deliverPushMessage', { origin: new globalThis.URL(URL).origin, registrationId: reg.registrationId, data: JSON.stringify({ r: [mrid] }) });
+    await p.waitForTimeout(1500);
+    const shown2 = await p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ t: n.title, b: n.body, u: n.data && n.data.url })));
+    ok(shown2.some((n) => /morning review is ready/.test(n.t) && /#\/ask$/.test(n.u)), `the morning notification only says the review is ready and opens Ask: ${JSON.stringify(shown2.filter((n) => /morning/.test(n.t)))}`);
+  }
+  await p.getByLabel('Remind me each morning').uncheck();
+  await p.evaluate(() => { location.hash = '#/tasks'; });
+
   // ---- dark mode ----
   await p.emulateMedia({ colorScheme: 'dark' });
   await p.evaluate(() => { localStorage.setItem('sk:theme', 'dark'); });

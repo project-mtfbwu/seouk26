@@ -121,7 +121,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
         {route.name === 'tasks' && <TasksView notes={notes} list={route.list} />}
         {route.name === 'task' && <TaskDetail notes={notes} listId={route.list} id={route.id} />}
-        {route.name === 'ask' && <AskView notes={notes} />}
+        {route.name === 'ask' && <AskView notes={notes} view={route.view} id={route.id} q={route.q} />}
         {route.name === 'habits' && <HabitStackView day={route.day} />}
         {route.name === 'habit' && <HabitDetail id={route.id} />}
         {route.name === 'habit-edit' && <HabitEditor id={route.id} />}

@@ -20,10 +20,10 @@ let bad = 0;
       H.toggleStep(sp, H.habitDay(Date.now()), sp.steps[0].id, true); H.setMinimum(med, H.habitDay(Date.now()), true);
       return { t: createNote('task', { title: 'L', tasks: [{ id: 'a', text: 'do', done: false, due: '2026-12-20' }] }).id, f: f.id, h: sp.id }; });
     p.on('dialog', (d) => d.accept());
-    for (const h of ['#/', '#/calendar', '#/calendar/upcoming', '#/calendar/year', '#/notes', `#/folder/${ids.f}`, '#/tasks', '#/tags', '#/tag/walk', '#/search', '#/settings', `#/item/${ids.t}`, '#/ask', '#/ask?chat', '#/settings?ai', '#/habits', '#/habits?open', `#/habit/${ids.h}`, '#/habit-edit/new']) {
-      await p.goto(URL + h.replace(/\?.*$/, '')); await p.waitForTimeout(400);
+    for (const h of ['#/', '#/calendar', '#/calendar/upcoming', '#/calendar/year', '#/notes', `#/folder/${ids.f}`, '#/tasks', '#/tags', '#/tag/walk', '#/search', '#/settings', `#/item/${ids.t}`, '#/ask', '#/ask/chat', '#/ask/chat?q=How%20regular%20was%20I%20this%20week%3F', '#/settings?ai', '#/habits', '#/habits?open', `#/habit/${ids.h}`, '#/habit-edit/new']) {
+      await p.goto(URL + (h.includes('?q=') ? h : h.replace(/\?.*$/, ''))); await p.waitForTimeout(400);
       if (h === '#/' && !(await p.locator('.tr-box').count())) await p.getByRole('button', { name: 'See translation' }).first().click();
-      if (h === '#/ask?chat') { await p.getByRole('button', { name: 'How regular was I this week?' }).first().click(); await p.waitForTimeout(300); }
+      if (h.includes('?q=')) await p.locator('.msg.bot .local li').first().waitFor();
       if (h === '#/habits?open') { await p.getByRole('button', { name: /1\/6 steps done/ }).click(); await p.waitForTimeout(200); }
       if (h === '#/settings?ai') { await p.evaluate(() => window.__sk.setAi({ enabled: true, auto: false })); await p.waitForTimeout(300); }
       await p.addScriptTag({ content: axe.source });

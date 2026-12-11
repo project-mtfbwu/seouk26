@@ -15,7 +15,9 @@ const SCREENS = [
   ['habit editor, existing', 'HABITEDIT', '.he-step', ['.hdr .tk-save', '.he-bar .pill-btn']],
   ['habit detail', 'HABIT', '.hb-hero, .hb-stats', []],
   ['calendar', '#/calendar', '.cal-day', []],
-  ['ask', '#/ask', '.ins-card', []],
+  ['ask overview', '#/ask', '.ov .ins-card', []],
+  ['ask overview, bottom', '#/ask', '.ov-morning', [], 'bottom'],
+  ['ask chat', '#/ask/chat', '.chat-empty', ['.ask-bar .ask-input']],
   ['notes', '#/notes', '.view', ['.fab']],
   ['tasks', '#/tasks', '.tasks-v', ['.tk-fab']],
   ['search', '#/search', '.search-pill', []],
@@ -58,6 +60,14 @@ const SCREENS = [
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
+    // Ask → Overview with AI on: the written summary card (one real AI call on made-up entries)
+    await p.evaluate(() => { window.__sk.createNote('journal', { body: 'Meditated ten minutes, then a calm walk by the lake. Felt good.', mood: 4 }); window.__sk.setAi({ enabled: true, auto: false }); });
+    await p.evaluate(() => { location.hash = '#/ask'; });
+    await p.waitForSelector('.ov-head', { timeout: 30000 });
+    await p.waitForTimeout(400);
+    total += (await uxCheck(p, `ask overview, AI summary (${scheme})`, { primary: [] })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-ask-overview-ai.png` });
+    await p.evaluate(() => window.__sk.setAi({ enabled: false }));
     await ctx.close();
   }
   await browser.close();
