@@ -58,7 +58,8 @@ export async function startAudio(): Promise<AudioSession> {
 
   const started = performance.now();
   rec.start(250);
-  const cleanup = () => { clearInterval(tick); stream.getTracks().forEach((t) => t.stop()); void ctx.close(); };
+  let closed = false; // stop() then an unmount cancel() must not close twice
+  const cleanup = () => { if (closed) return; closed = true; clearInterval(tick); stream.getTracks().forEach((t) => t.stop()); void ctx.close().catch(() => undefined); };
 
   const elapsed = () => ((pausedAt || performance.now()) - started - pausedTotal) / 1000;
   return {

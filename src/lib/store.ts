@@ -9,6 +9,7 @@ import { open, seal } from '../crypto/seal';
 import { decryptMedia, encryptMedia } from '../crypto/media';
 import { api, ApiError } from './api';
 import { newId, type Attachment, type Kind, type Note, type Row } from './types';
+import { mergeLog, sameDays, type Habit, type HabitLog } from './habits';
 
 const idb = createStore('seouk26', 'kv');
 const PHRASE_KEY = 'sk:phrase';
@@ -20,6 +21,9 @@ interface State {
   notes: Note[];
   /** folder rows (kind 'folder'), kept apart so no list ever shows them as notes */
   folders: Note[];
+  /** HabitStack rows: habit definitions and their monthly tick logs (also encrypted rows) */
+  habits: Habit[];
+  hlogs: HabitLog[];
   sync: SyncState;
   syncError?: string;
   pendingUploads: number;
@@ -29,7 +33,7 @@ interface State {
   loading?: boolean;
 }
 
-let state: State = { keys: null, notes: [], folders: [], sync: 'idle', pendingUploads: 0, ready: false };
+let state: State = { keys: null, notes: [], folders: [], habits: [], hlogs: [], sync: 'idle', pendingUploads: 0, ready: false };
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 
@@ -45,9 +49,25 @@ let lastSeq = 0;
 const k = (s: string) => `${state.keys!.pubkeyHex.slice(0, 16)}:${s}`;
 
 const isFolder = (n: Note) => (n.kind as string) === 'folder';
+const SPECIAL = new Set(['folder', 'habit', 'hlog']);
 const publish = () => {
   const all = [...notes.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-  emit({ notes: all.filter((n) => !isFolder(n)), folders: all.filter(isFolder), pendingUploads: pendingBlobs.size });
+  const list: Note[] = [], folders: Note[] = [], habits: Habit[] = [], hlogs: HabitLog[] = [];
+  for (const n of all) {
+    const kind = n.kind as string;
+    if (!SPECIAL.has(kind)) list.push(n);
+    else if (kind === 'folder') folders.push(n);
+    else if (kind === 'habit') habits.push(n as unknown as Habit);
+    else hlogs.push(n as unknown as HabitLog);
+  }
+  // keep array identity when nothing in a group changed, so habit screens don't redraw on every note edit
+  const same = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  emit({
+    notes: list, folders,
+    habits: same(state.habits, habits) ? state.habits : habits,
+    hlogs: same(state.hlogs, hlogs) ? state.hlogs : hlogs,
+    pendingUploads: pendingBlobs.size,
+  });
 };
 
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,14 +137,14 @@ function clearSession() {
 
 export function lock() {
   clearSession();
-  emit({ keys: null, notes: [], folders: [], ready: true, sync: 'idle' });
+  emit({ keys: null, notes: [], folders: [], habits: [], hlogs: [], ready: true, sync: 'idle' });
 }
 
 /** Open a different vault in place (keys stay set until the new ones are derived, so the app never shows an empty state). */
 export async function switchVault(phrase: string) {
   await deriveKeys(phrase); // throws on a bad phrase before anything is cleared
   clearSession();
-  emit({ notes: [], folders: [], sync: 'idle' });
+  emit({ notes: [], folders: [], habits: [], hlogs: [], sync: 'idle' });
   await unlock(phrase, true);
 }
 
@@ -320,6 +340,19 @@ async function doSync() {
       const { notes: remote } = await api.pull(keys, Math.max(0, lastSeq - 5000));
       for (const r of remote) {
         const local = rows[r.id];
+        // Habit logs merge tick by tick instead of "newest row wins", so ticks made on two devices offline both survive.
+        const mine = notes.get(r.id) as unknown as HabitLog | undefined;
+        if (local && !local.deleted && !r.deleted && mine?.kind === 'hlog') {
+          let theirs: HabitLog | undefined;
+          try { theirs = open<HabitLog>(state.keys!.notesKey, r.id, r.ciphertext, r.nonce); } catch { theirs = undefined; }
+          if (theirs?.kind === 'hlog') {
+            const merged = mergeLog(mine, theirs);
+            const keepLocal = local.updated_at >= r.updated_at;
+            if (!keepLocal) { rows[r.id] = r; dirty.delete(r.id); notes.set(r.id, theirs as unknown as Note); }
+            if (!sameDays(merged.days, (keepLocal ? mine : theirs).days)) save(merged as unknown as Note, { silent: true });
+            continue;
+          }
+        }
         if (local && local.updated_at >= r.updated_at) continue;
         rows[r.id] = r;
         dirty.delete(r.id);

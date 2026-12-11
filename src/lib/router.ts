@@ -7,6 +7,9 @@ export type Route =
   | { name: 'folder'; id: string }
   | { name: 'tasks' }
   | { name: 'ask' }
+  | { name: 'habits'; day?: string }
+  | { name: 'habit'; id: string }
+  | { name: 'habit-edit'; id: string }
   | { name: 'search'; q?: string }
   | { name: 'settings' }
   | { name: 'tags' }
@@ -23,6 +26,9 @@ export function parse(hash: string): Route {
     case 'folder': return b ? { name: 'folder', id: b } : { name: 'notes' };
     case 'tasks': return { name: 'tasks' };
     case 'ask': return { name: 'ask' };
+    case 'habits': return { name: 'habits', day: q.get('d') ?? undefined };
+    case 'habit': return b ? { name: 'habit', id: b } : { name: 'habits' };
+    case 'habit-edit': return { name: 'habit-edit', id: b || 'new' };
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
     case 'tags': return { name: 'tags' };
@@ -39,6 +45,9 @@ export function href(r: Route): string {
     case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
+    case 'habits': return `#/habits${r.day ? `?d=${r.day}` : ''}`;
+    case 'habit': return `#/habit/${r.id}`;
+    case 'habit-edit': return `#/habit-edit/${r.id}`;
     case 'folder': return `#/folder/${r.id}`;
     case 'tag': return `#/tag/${encodeURIComponent(r.tag)}`;
     case 'calendar': return `#/calendar${r.view && r.view !== 'month' ? `/${r.view}` : ''}${r.day ? `?d=${r.day}` : ''}`;

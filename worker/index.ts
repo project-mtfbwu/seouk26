@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
 import { aiRoutes, type AiEnv } from './ai';
+import { pushRoutes, runReminders, type PushEnv } from './push';
 
 type Env = {
   DB: D1Database;
@@ -8,7 +9,7 @@ type Env = {
   ASSETS: Fetcher;
   MEDIA_QUOTA_BYTES: string;
   MAX_BLOB_BYTES: string;
-} & AiEnv;
+} & AiEnv & PushEnv;
 type Vars = { pubkey: string; body: Uint8Array };
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -126,6 +127,10 @@ app.delete('/blobs/:id', async (c) => {
 // Workers AI pass-through (transcribe, analyze, embed, chat). Signed like everything else.
 app.route('/ai', aiRoutes());
 
+// HabitStack reminders (Web Push). The server stores opaque reminder ids and times, never habit names.
+app.get('/push/key', (c) => c.json({ key: c.env.VAPID_PUBLIC ?? null }));
+app.route('/push', pushRoutes());
+
 app.get('/usage', async (c) => {
   const row = await c.env.DB.prepare('SELECT COALESCE(SUM(size),0) AS used, COUNT(*) AS count FROM blobs WHERE user_pubkey = ?1')
     .bind(c.get('pubkey')).first<{ used: number; count: number }>();
@@ -145,6 +150,8 @@ app.delete('/account', async (c) => {
     c.env.DB.prepare('DELETE FROM notes WHERE user_pubkey = ?1').bind(pubkey),
     c.env.DB.prepare('DELETE FROM blobs WHERE user_pubkey = ?1').bind(pubkey),
     c.env.DB.prepare('DELETE FROM ai_usage WHERE user_pubkey = ?1').bind(pubkey),
+    c.env.DB.prepare('DELETE FROM push_subs WHERE user_pubkey = ?1').bind(pubkey),
+    c.env.DB.prepare('DELETE FROM push_times WHERE user_pubkey = ?1').bind(pubkey),
   ]);
   return c.json({ ok: true });
 });
@@ -154,4 +161,9 @@ app.onError((err, c) => {
   return c.json({ error: 'server error' }, 500);
 });
 
-export default app;
+export { app };
+export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, env, ctx) => {
+  if (!env.VAPID_PRIVATE) return;
+  ctx.waitUntil(runReminders(env).then((r) => { if (r.sent) console.log('reminders sent', r); }));
+};
+export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;

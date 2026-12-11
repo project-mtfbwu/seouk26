@@ -7,6 +7,16 @@ import {
   MOODS, addDays, addMonths, dayIndex, dayMood, monthGrid, monthOf, parseYmd, stampFor, today, upcoming, weekStart, yearMoods, type DayItem,
 } from '../lib/calendar';
 import { EntryCard } from './EntryCard';
+import { counts, dayStatus, dueToday, type Habit, type MarksOf } from '../lib/habits';
+import { toggleAll, useHabitData } from '../lib/habitStore';
+import { Layers } from 'lucide-react';
+import { STATUS_WORD, colorCss } from './Habits';
+
+/** Habits due on a day and how many are done (only for today and the past). */
+function habitDay(habits: Habit[], marksOf: (id: string) => MarksOf, day: string) {
+  const due = habits.filter((h) => !h.archived && dueToday(h, marksOf(h.id), day));
+  return { due, done: due.filter((h) => counts(dayStatus(h, marksOf(h.id)(day)))).length };
+}
 import { Header } from './Header';
 
 type View = 'month' | 'upcoming' | 'year';
@@ -50,6 +60,12 @@ function MonthView({ idx, selected }: { idx: Map<string, DayItem[]>; selected: s
   const pick = (d: string) => go({ name: 'calendar', view: 'month', day: d === t ? undefined : d }, true);
   const touch = useRef<number | null>(null);
   const items = idx.get(selected) ?? [];
+  const { habits, marksOf } = useHabitData();
+  const habitByDay = useMemo(() => {
+    const m = new Map<string, { due: Habit[]; done: number }>();
+    if (habits.length) for (const week of grid) for (const c of week) if (c.day <= t) m.set(c.day, habitDay(habits, marksOf, c.day));
+    return m;
+  }, [habits, marksOf, grid, t]);
 
   return (
     <>
@@ -76,15 +92,17 @@ function MonthView({ idx, selected }: { idx: Map<string, DayItem[]>; selected: s
               const its = idx.get(c.day);
               const mood = dayMood(its);
               const kinds = new Set(its?.map((i) => i.type));
+              const hd = habitByDay.get(c.day);
               return (
                 <button key={c.day} role="gridcell" data-day={c.day} tabIndex={c.day === selected ? 0 : -1}
                   className={`cal-day ${c.inMonth ? '' : 'out'} ${c.day === t ? 'today' : ''} ${c.day === selected ? 'sel' : ''}`}
                   aria-selected={c.day === selected} onClick={() => pick(c.day)}>
                   <span className="cal-num">{parseYmd(c.day).getDate()}</span>
-                  <span className="sr-only">{`, ${dayTitle(c.day)}${its ? `, ${its.length} item${its.length > 1 ? 's' : ''}` : ''}${mood ? `, mood ${mood}` : ''}`}</span>
+                  <span className="sr-only">{`, ${dayTitle(c.day)}${its ? `, ${its.length} item${its.length > 1 ? 's' : ''}` : ''}${mood ? `, mood ${mood}` : ''}${hd?.due.length ? `, habits ${hd.done} of ${hd.due.length} done` : ''}`}</span>
                   {mood ? <span className="cal-mood" aria-hidden>{mood}</span> : <span className="cal-mood" aria-hidden />}
                   <span className="cal-dots" aria-hidden>
                     {(['journal', 'note', 'task', 'due'] as const).filter((k) => kinds.has(k)).map((k) => <i key={k} className={`dot-${k}`} />)}
+                    {hd && hd.due.length > 0 && <i className={`dot-habit ${hd.done === hd.due.length ? 'all' : hd.done ? 'some' : ''}`} />}
                   </span>
                 </button>
               );
@@ -92,12 +110,12 @@ function MonthView({ idx, selected }: { idx: Map<string, DayItem[]>; selected: s
           </div>
         ))}
       </div>
-      <DayAgenda day={selected} items={items} />
+      <DayAgenda day={selected} items={items} habits={habitDay(habits, marksOf, selected).due} marksOf={marksOf} />
     </>
   );
 }
 
-function DayAgenda({ day, items }: { day: string; items: DayItem[] }) {
+function DayAgenda({ day, items, habits = [], marksOf }: { day: string; items: DayItem[]; habits?: Habit[]; marksOf?: (id: string) => MarksOf }) {
   const [adding, setAdding] = useState(false);
   const add = (kind: 'journal' | 'note' | 'task') => {
     setAdding(false);
@@ -120,8 +138,25 @@ function DayAgenda({ day, items }: { day: string; items: DayItem[] }) {
           )}
         </div>
       </div>
+      {habits.length > 0 && marksOf && (
+        <div className="cal-habits">
+          <a className="cal-habits-head" href={`#/habits${day === today() ? '' : `?d=${day}`}`}><Layers /> Habits <small>{habits.filter((h) => counts(dayStatus(h, marksOf(h.id)(day)))).length}/{habits.length} done</small></a>
+          {habits.map((h) => {
+            const m = marksOf(h.id)(day);
+            const st = dayStatus(h, m);
+            const done = counts(st);
+            return (
+              <div key={h.id} className={`cal-habit ${done ? 'done' : ''}`} style={{ ['--hb' as string]: colorCss(h.color) }}>
+                <button className="rm-check" role="checkbox" aria-checked={done} aria-label={`${h.title}: ${STATUS_WORD[st]}`} disabled={day > today()} onClick={() => toggleAll(h, day, !done, m)}><Check /></button>
+                <span>{h.icon} {h.title}</span>
+                <small>{h.time ?? 'Anytime'}{st === 'minimum' ? ' · minimum' : st === 'skipped' ? ' · skipped' : ''}</small>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <AgendaItems items={items} />
-      {!items.length && <p className="cal-empty">Nothing on this day.</p>}
+      {!items.length && !habits.length && <p className="cal-empty">Nothing on this day.</p>}
     </div>
   );
 }

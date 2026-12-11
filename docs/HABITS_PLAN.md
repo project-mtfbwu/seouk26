@@ -1,6 +1,6 @@
 # seouk26: Lag check + Habits plan (logic before code)
 
-Status: **plan only, nothing built yet.** Written 11 Dec 2026.
+Status: **built and deployed 11 Dec 2026** (phases H0–H5). Decisions taken: real Web Push; the minimum version counts as done and bad days are counted; *My day ends at* is a setting; Speaking practice is 6 × 5 min; a separate HabitStack tab that also shows on the Calendar; starter habits plus Duplicate. HabitStack is a to‑do checklist in stack order, not an hour grid.
 
 ---
 

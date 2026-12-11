@@ -57,6 +57,20 @@ export const api = {
     const res = await signed(keys, 'POST', '/api/ai/analyze', utf8ToBytes(JSON.stringify({ text })));
     return res.json() as Promise<{ lang?: string; english: string | null; mood: number | null; model: string }>;
   },
+  // ---- HabitStack reminders (Web Push) ----
+  async pushKey(keys: Keys) { return (await signed(keys, 'GET', '/api/push/key')).json() as Promise<{ key: string | null }>; },
+  async pushSub(keys: Keys, sub: { endpoint: string; p256dh: string; auth: string }) {
+    return (await signed(keys, 'POST', '/api/push/sub', utf8ToBytes(JSON.stringify(sub)))).json() as Promise<{ ok: boolean; devices: number }>;
+  },
+  async pushUnsub(keys: Keys, endpoint: string) { await signed(keys, 'POST', '/api/push/unsub', utf8ToBytes(JSON.stringify({ endpoint }))); },
+  async pushTimes(keys: Keys, tz: string, items: object[]) {
+    return (await signed(keys, 'PUT', '/api/push/times', utf8ToBytes(JSON.stringify({ tz, items })))).json() as Promise<{ ok: boolean; count: number }>;
+  },
+  async pushTest(keys: Keys) { return (await signed(keys, 'POST', '/api/push/test', utf8ToBytes('{}'))).json() as Promise<{ sent: number }>; },
+  async steps(keys: Keys, title: string, minutes: number, context: string) {
+    const res = await signed(keys, 'POST', '/api/ai/steps', utf8ToBytes(JSON.stringify({ title, minutes, context })));
+    return res.json() as Promise<{ steps: { title: string; min: number; type: 'check' | 'timer' | 'record' }[]; model: string }>;
+  },
   async embed(keys: Keys, texts: string[]) {
     const res = await signed(keys, 'POST', '/api/ai/embed', utf8ToBytes(JSON.stringify({ texts })));
     return res.json() as Promise<{ vectors: string[]; dims: number; model: string }>;

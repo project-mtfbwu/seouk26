@@ -151,6 +151,7 @@ async function addVoice(page, file, mime, duration) {
 
   // ---------- F. Ask ----------
   await page.goto(URL + '#/ask');
+  await page.locator('.ins-card').first().waitFor(); // cards paint one frame after the tab (lag fix)
   ok(await page.locator('.ins-card').count() === 4, 'F cards: week, regularity, mood, today');
   const entriesShown = Number(await page.locator('.ins-stats b').first().innerText());
   ok(entriesShown === 9, `D week card counts today's 9 journal entries (${entriesShown})`);

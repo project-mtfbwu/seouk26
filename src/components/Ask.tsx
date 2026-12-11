@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Loader2, Sparkles, Square } from 'lucide-react';
 import { api } from '../lib/api';
 import { getState } from '../lib/store';
@@ -10,6 +10,14 @@ import { addDays, parseYmd, today as todayYmd } from '../lib/calendar';
 import { go } from '../lib/router';
 import type { Note } from '../lib/types';
 import { Header } from './Header';
+import { habitFacts } from '../lib/habits';
+import { habitData } from '../lib/habitStore';
+
+const HABIT_Q = /habit|practi[cs]e|meditat|speaking|routine|stack|streak|workout|exercise/i;
+function habitLines(range: { from: string; to: string }, now: string) {
+  const { habits, marksOf } = habitData();
+  return habits.length ? habitFacts(habits, marksOf, range.from, range.to, now) : [];
+}
 
 type Msg = { role: 'user'; text: string } | { role: 'assistant'; local: string[]; text: string; sources: Snippet[]; state: 'thinking' | 'streaming' | 'done' | 'error' | 'local'; error?: string };
 
@@ -44,6 +52,8 @@ export function AskView({ notes }: { notes: Note[] }) {
     const now = todayYmd();
     const all = getState().notes;
     const local = localAnswer(all, text, now);
+    const hLines = habitLines(local.range, now);
+    if (HABIT_Q.test(text) && hLines.length) local.lines = [...hLines.map((l) => l.replace(/^Habit /, '')), ...local.lines];
     const history = msgs.flatMap((m) => m.role === 'user' ? [{ role: 'user', content: m.text }] : m.text ? [{ role: 'assistant', content: m.text }] : []).slice(-4);
     setMsgs((m) => [...m, { role: 'user', text }, { role: 'assistant', local: local.lines, text: '', sources: [], state: ai.enabled ? 'thinking' : 'local' }]);
     if (!ai.enabled) return;
@@ -56,7 +66,7 @@ export function AskView({ notes }: { notes: Note[] }) {
       await api.chat(getState().keys!, {
         question: text,
         today: parseYmd(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
-        facts: factsText(all, local.range, now),
+        facts: [factsText(all, local.range, now), ...hLines].join('\n'),
         entries: entries.map(({ n, date, text: t }) => ({ n, date, text: t })),
         history,
       }, (piece) => patchLast((m) => ({ text: m.text + piece, state: 'streaming' })), ctl.signal);
@@ -155,67 +165,104 @@ function LaterInsights(p: { notes: Note[]; onAsk: (q: string) => void }) {
   return show ? <Insights {...p} /> : <div className="insights" aria-busy="true" />;
 }
 
-function Insights({ notes, onAsk }: { notes: Note[]; onAsk: (q: string) => void }) {
-  const now = todayYmd();
-  const week = useMemo(() => weekRange(now, 0), [now]);
-  const rep = useMemo(() => report(notes, week, now), [notes, week, now]);
-  const st = useMemo(() => streaks(notes, now), [notes, now]);
-  const grid = useMemo(() => heatmap(notes, 12, now), [notes, now]);
-  const month = useMemo(() => moodSeries(notes, { from: addDays(now, -29), to: now, label: 'the last 30 days' }), [notes, now]);
-  const plan = useMemo(() => todayPlan(notes, now), [notes, now]);
-  const written = new Set(rep.daysWritten);
-  const weekMood = new Map(rep.mood.points.map((p) => [p.day, p.score]));
-  const ai = useAi();
-  const pending = useMemo(() => notes.filter((n) => n.kind === 'journal' && !n.trashed && !n.mood && !n.ai).length, [notes]);
+/** Results cached per notes array, so revisiting the tab costs nothing until something changes. */
+const memo = new WeakMap<Note[], Map<string, unknown>>();
+function cached<T>(notes: Note[], key: string, fn: () => T): T {
+  let m = memo.get(notes);
+  if (!m) memo.set(notes, (m = new Map()));
+  if (!m.has(key)) m.set(key, fn());
+  return m.get(key) as T;
+}
+/** Each card computes in its own frame (staggered), so no single frame does all the counting. */
+function Stagger({ i, children }: { i: number; children: () => React.ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setOn(true), i * 20); return () => clearTimeout(t); }, [i]);
+  return on ? <>{children()}</> : <section className="ins-card ins-wait" aria-hidden />;
+}
 
+function Insights({ notes, onAsk }: { notes: Note[]; onAsk: (q: string) => void }) {
+  const ai = useAi();
   return (
     <div className="insights">
       {!ai.enabled && (
         <a className="ai-cta" href="#/settings"><Sparkles /><span><b>Turn on AI</b><small>Transcripts, English translations, mood and written answers. Off by default.</small></span></a>
       )}
-      <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('What did I do this week?')} aria-label="Ask: What did I do this week?">Ask <ArrowUp /></button>
-        <h2>This week <small>{dayShort(week.from)} – {dayShort(week.to)}</small></h2>
-        <div className="ins-stats">
-          <div><b>{rep.entries}</b><small>entries</small></div>
-          <div><b>{rep.daysWritten.length}/{rep.daysSoFar}</b><small>days</small></div>
-          <div><b>{rep.voiceMinutes}</b><small>voice min</small></div>
-          <div><b>{rep.tasksDone.length}</b><small>done</small></div>
-        </div>
-        <div className="week-dots" role="list" aria-label="Days written this week">
-          {Array.from({ length: 7 }, (_, i) => addDays(week.from, i)).map((d) => {
-            const s = weekMood.get(d);
-            return (
-              <span key={d} role="listitem" className={`wd ${written.has(d) ? 'on' : ''} ${d > now ? 'future' : ''} ${d === now ? 'today' : ''}`}
-                aria-label={`${dayShort(d)}: ${written.has(d) ? 'written' : d > now ? 'ahead' : 'no entry'}${s != null ? `, mood ${moodWord(s)}` : ''}`}>
-                <i>{parseYmd(d).toLocaleDateString('en-GB', { weekday: 'narrow' })}</i>
-              </span>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('How regular was I this week?')} aria-label="Ask: How regular was I this week?">Ask <ArrowUp /></button>
-        <h2>Regularity <small>{st.current ? `${st.current}-day streak` : st.writtenToday ? 'Wrote today' : 'No streak yet'} · best {st.longest}</small></h2>
-        <Heat grid={grid} />
-      </section>
-
-      <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('How was my mood this week?')} aria-label="Ask: How was my mood this week?">Ask <ArrowUp /></button>
-        <h2>Mood <small>last 30 days{month.avg != null ? ` · ${moodWord(month.avg)} on average` : ''}</small></h2>
-        <MoodLine points={month.points} />
-        {(month.fromAi > 0 || pending > 0) && <p className="ins-foot">{month.fromAi} of {month.fromAi + month.fromYou} guessed by AI from what you wrote{pending && ai.enabled ? ` · ${pending} still being read` : ''}</p>}
-      </section>
-
-      <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('What did I plan for today?')} aria-label="Ask: What did I plan for today?">Ask <ArrowUp /></button>
-        <h2>Today <small>{dayShort(now)}</small></h2>
-        {plan.due.length + plan.overdue.length + plan.dated.length === 0
-          ? <p className="ins-empty">Nothing due or dated today.</p>
-          : <ul className="ins-list">
-              {plan.overdue.slice(0, 3).map(({ t }) => <li key={t.id} className="overdue">{t.text}<small>overdue · {dayShort(t.due!)}</small></li>)}
-              {plan.due.slice(0, 5).map(({ t }) => <li key={t.id}>{t.text}<small>due today</small></li>)}
-              {plan.dated.slice(0, 3).map((n) => <li key={n.id}>{n.title || 'Untitled'}<small>dated today</small></li>)}
-            </ul>}
-      </section>
+      <Stagger i={0}>{() => <WeekCard notes={notes} onAsk={onAsk} />}</Stagger>
+      <Stagger i={1}>{() => <RegularCard notes={notes} onAsk={onAsk} />}</Stagger>
+      <Stagger i={2}>{() => <MoodCard notes={notes} onAsk={onAsk} />}</Stagger>
+      <Stagger i={3}>{() => <TodayCard notes={notes} onAsk={onAsk} />}</Stagger>
     </div>
+  );
+}
+
+type CardP = { notes: Note[]; onAsk: (q: string) => void };
+function WeekCard({ notes, onAsk }: CardP) {
+  const now = todayYmd();
+  const week = weekRange(now, 0);
+  const rep = cached(notes, `rep:${now}`, () => report(notes, week, now));
+  const written = new Set(rep.daysWritten);
+  const weekMood = new Map(rep.mood.points.map((p) => [p.day, p.score]));
+  return (
+    <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('What did I do this week?')} aria-label="Ask: What did I do this week?">Ask <ArrowUp /></button>
+      <h2>This week <small>{dayShort(week.from)} – {dayShort(week.to)}</small></h2>
+      <div className="ins-stats">
+        <div><b>{rep.entries}</b><small>entries</small></div>
+        <div><b>{rep.daysWritten.length}/{rep.daysSoFar}</b><small>days</small></div>
+        <div><b>{rep.voiceMinutes}</b><small>voice min</small></div>
+        <div><b>{rep.tasksDone.length}</b><small>done</small></div>
+      </div>
+      <div className="week-dots" role="list" aria-label="Days written this week">
+        {Array.from({ length: 7 }, (_, i) => addDays(week.from, i)).map((d) => {
+          const sc = weekMood.get(d);
+          return (
+            <span key={d} role="listitem" className={`wd ${written.has(d) ? 'on' : ''} ${d > now ? 'future' : ''} ${d === now ? 'today' : ''}`}
+              aria-label={`${dayShort(d)}: ${written.has(d) ? 'written' : d > now ? 'ahead' : 'no entry'}${sc != null ? `, mood ${moodWord(sc)}` : ''}`}>
+              <i>{parseYmd(d).toLocaleDateString('en-GB', { weekday: 'narrow' })}</i>
+            </span>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+function RegularCard({ notes, onAsk }: CardP) {
+  const now = todayYmd();
+  const st = cached(notes, `st:${now}`, () => streaks(notes, now));
+  const grid = cached(notes, `heat:${now}`, () => heatmap(notes, 12, now));
+  return (
+    <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('How regular was I this week?')} aria-label="Ask: How regular was I this week?">Ask <ArrowUp /></button>
+      <h2>Regularity <small>{st.current ? `${st.current}-day streak` : st.writtenToday ? 'Wrote today' : 'No streak yet'} · best {st.longest}</small></h2>
+      <Heat grid={grid} />
+    </section>
+  );
+}
+function MoodCard({ notes, onAsk }: CardP) {
+  const now = todayYmd();
+  const ai = useAi();
+  const month = cached(notes, `mood:${now}`, () => moodSeries(notes, { from: addDays(now, -29), to: now, label: 'the last 30 days' }));
+  const pending = cached(notes, 'pending', () => notes.filter((n) => n.kind === 'journal' && !n.trashed && !n.mood && !n.ai).length);
+  return (
+    <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('How was my mood this week?')} aria-label="Ask: How was my mood this week?">Ask <ArrowUp /></button>
+      <h2>Mood <small>last 30 days{month.avg != null ? ` · ${moodWord(month.avg)} on average` : ''}</small></h2>
+      <MoodLine points={month.points} />
+      {(month.fromAi > 0 || pending > 0) && <p className="ins-foot">{month.fromAi} of {month.fromAi + month.fromYou} guessed by AI from what you wrote{pending && ai.enabled ? ` · ${pending} still being read` : ''}</p>}
+    </section>
+  );
+}
+function TodayCard({ notes, onAsk }: CardP) {
+  const now = todayYmd();
+  const plan = cached(notes, `plan:${now}`, () => todayPlan(notes, now));
+  return (
+    <section className="ins-card"><button className="ins-ask" onClick={() => onAsk('What did I plan for today?')} aria-label="Ask: What did I plan for today?">Ask <ArrowUp /></button>
+      <h2>Today <small>{dayShort(now)}</small></h2>
+      {plan.due.length + plan.overdue.length + plan.dated.length === 0
+        ? <p className="ins-empty">Nothing due or dated today.</p>
+        : <ul className="ins-list">
+            {plan.overdue.slice(0, 3).map(({ t }) => <li key={t.id} className="overdue">{t.text}<small>overdue · {dayShort(t.due!)}</small></li>)}
+            {plan.due.slice(0, 5).map(({ t }) => <li key={t.id}>{t.text}<small>due today</small></li>)}
+            {plan.dated.slice(0, 3).map((n) => <li key={n.id}>{n.title || 'Untitled'}<small>dated today</small></li>)}
+          </ul>}
+    </section>
   );
 }
 

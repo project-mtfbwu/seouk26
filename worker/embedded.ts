@@ -1,5 +1,5 @@
 // Worker entry for `npm run deploy:embedded`: same API, static files served from the bundle.
-import app from './index';
+import { app, scheduled } from './index';
 import { ASSETS } from './assets.gen';
 
 const SECURITY: Record<string, string> = {
@@ -17,6 +17,7 @@ const bytes = (path: string) => {
 };
 
 export default {
+  scheduled: scheduled as never,
   fetch(req: Request, env: unknown, ctx: ExecutionContext) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) return app.fetch(req, env as never, ctx);

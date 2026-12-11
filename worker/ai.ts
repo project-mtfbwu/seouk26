@@ -89,6 +89,34 @@ Answer ONLY from the FACTS and ENTRIES provided.
 - If the entries do not contain the answer, say so briefly.
 Entries may mix English with Hindi, Tamil or Bengali; answer in clear English. Be warm, short (at most 6 sentences or a short list), and speak to the user as "you".`;
 
+const STEPS_SYSTEM = `You break a daily habit into short practice steps. The user does the practice; you only write step HEADLINES.
+Reply with JSON only: {"steps": [{"title": string, "min": integer, "type": "check" | "timer" | "record"}]}
+Rules:
+- 2 to 6 steps, in a sensible order (easy warm-up first).
+- Each title: 2 to 8 words, an imperative headline in sentence case (only the first word capitalised). No explanations, no scripts, no content.
+- The minutes MUST add up exactly to the total given.
+- type "record": ONLY when the habit itself is about speaking, a spoken language, singing, pronunciation or playing music, and at most one such step. Never for meditation, writing, reading, exercise or coding.
+- type "timer" for timed practice; "check" for a quick one-off action.
+Write in English.`;
+
+/** "Warm Up Voice" → "Warm up voice"; words in capitals (AI, CV) are kept. */
+const sentenceCase = (t: string) => t.split(' ').map((w, i) => (i === 0 || /^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase())).join(' ');
+
+/** Fix model minutes so they are whole, at least 1 and sum exactly to the target (largest remainder). */
+export function fitMinutes(raw: number[], target: number): number[] {
+  const n = raw.length;
+  if (!n) return [];
+  if (target < n) return raw.map((_, i) => (i < target ? 1 : 0));
+  const pos = raw.map((x) => (Number.isFinite(x) && x > 0 ? x : 1));
+  const sum = pos.reduce((a, b) => a + b, 0);
+  const scaled = pos.map((x) => 1 + (x / sum) * (target - n));
+  const out = scaled.map(Math.floor);
+  let left = target - out.reduce((a, b) => a + b, 0);
+  const order = scaled.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0; k = (k + 1) % n, left--) out[order[k][1]]++;
+  return out;
+}
+
 export function aiRoutes() {
   const ai = new Hono<{ Bindings: AiEnv; Variables: Vars }>();
 
@@ -111,6 +139,34 @@ export function aiRoutes() {
       segments: (r.segments ?? []).map((s) => ({ s: Math.round(s.start * 10) / 10, e: Math.round(s.end * 10) / 10, t: s.text.trim() })).filter((s) => s.t),
       model: MODELS.whisper,
     });
+  });
+
+  /** {title, minutes, context} → {steps: [{title, min, type}]}: headlines only, minutes fitted to the total. */
+  ai.post('/steps', async (c) => {
+    const body = json<{ title?: string; minutes?: number; context?: string }>(c.get('body'));
+    const title = clip(body?.title, 120).trim();
+    const minutes = Math.min(180, Math.max(2, Math.round(Number(body?.minutes) || 15)));
+    const context = clip(body?.context, 400).trim();
+    if (!title) return c.json({ error: 'title required' }, 400);
+    const over = await meter(c.env, c.get('pubkey'));
+    if (over) return c.json({ error: over }, 429);
+    const r = await c.env.AI.run(MODELS.llm, {
+      messages: [
+        { role: 'system', content: STEPS_SYSTEM },
+        { role: 'user', content: `Habit: ${title}\nTotal minutes: ${minutes}${context ? `\nContext: ${context}` : ''}` },
+      ],
+      max_tokens: 400, temperature: 0.4,
+    } as never) as { response?: unknown };
+    const j = parseJsonReply(r.response);
+    const list = Array.isArray(j?.steps) ? (j!.steps as Record<string, unknown>[]) : [];
+    const steps = list.slice(0, 6).map((s) => ({
+      title: sentenceCase(clip(s.title, 80).replace(/^[\d.\-•*\s]+/, '').trim()),
+      min: Number(s.min),
+      type: s.type === 'record' || s.type === 'check' ? s.type : 'timer',
+    })).filter((s) => s.title);
+    if (!steps.length) return c.json({ error: 'no steps came back, try again' }, 502);
+    const mins = fitMinutes(steps.map((s) => s.min), minutes);
+    return c.json({ steps: steps.map((s, i) => ({ ...s, min: mins[i] })).filter((s) => s.min > 0), model: MODELS.llm });
   });
 
   /** {text} → {lang, english, mood}. One call gives the translation and the mood. */

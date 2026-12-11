@@ -31,6 +31,42 @@ self.addEventListener('fetch', (e) => {
     return res;
   })));
 });
+
+// ---- HabitStack reminders (Web Push) ----
+// The push carries only opaque reminder ids. Names come from a map the app keeps on this device.
+function labels() {
+  return new Promise((resolve) => {
+    const req = indexedDB.open('seouk26-push', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onerror = () => resolve({});
+    req.onsuccess = () => {
+      try {
+        const get = req.result.transaction('kv').objectStore('kv').get('labels');
+        get.onsuccess = () => resolve(get.result || {});
+        get.onerror = () => resolve({});
+      } catch { resolve({}); }
+    };
+  });
+}
+self.addEventListener('push', (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch {}
+  e.waitUntil(labels().then((map) => {
+    if (data.test) return self.registration.showNotification('seouk26', { body: 'Reminders work on this device.', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'test' });
+    const ids = Array.isArray(data.r) ? data.r : [];
+    const known = ids.map((r) => map[r]).filter(Boolean);
+    if (!known.length) return self.registration.showNotification('HabitStack', { body: 'Time for your habit', icon: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: 'habit' });
+    return Promise.all(known.map((l, i) => self.registration.showNotification(l.title, { body: l.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: ids[i], renotify: true })));
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/#/habits';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
+});
 `;
 writeFileSync(new URL('sw.js', dist), sw);
 console.log(`sw: ${extras.length + assets.length} files precached as seouk26-${version}`);

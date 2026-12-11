@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
+import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
 import type { Attachment } from '../lib/types';
 import { go, useRoute, type Route } from '../lib/router';
@@ -19,9 +19,11 @@ import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
 import { VoiceNote } from './VoiceNote';
 import { AskView } from './Ask';
+import { HabitDetail, HabitEditor, HabitStackView } from './Habits';
 
 const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },
+  { name: 'habits', label: 'HabitStack', icon: <Layers /> },
   { name: 'ask', label: 'Ask', icon: <Sparkles /> },
   { name: 'calendar', label: 'Calendar', icon: <CalendarDays /> },
   { name: 'notes', label: 'Notes', icon: <FileText /> },
@@ -58,6 +60,8 @@ export function Shell({ shareText }: { shareText?: string }) {
     { id: 'j', label: 'New journal entry', icon: <PenSquare />, run: () => newItem('journal') },
     { id: 'v', label: 'Record video journal', icon: <Camera />, run: newVideo },
     { id: 'gj', label: 'Go to Journal', icon: <BookOpen />, keys: 'Alt J', run: () => go({ name: 'journal' }) },
+    { id: 'gh', label: 'Go to HabitStack', icon: <Layers />, run: () => go({ name: 'habits' }) },
+    { id: 'nh', label: 'New habit', icon: <Layers />, run: () => go({ name: 'habit-edit', id: 'new' }) },
     { id: 'ga', label: 'Ask about your journal', icon: <Sparkles />, run: () => go({ name: 'ask' }) },
     { id: 'gc', label: 'Go to Calendar', icon: <CalendarDays />, run: () => go({ name: 'calendar' }) },
     { id: 'gt', label: 'Go to Tags', icon: <Hash />, run: () => go({ name: 'tags' }) },
@@ -81,7 +85,7 @@ export function Shell({ shareText }: { shareText?: string }) {
   const item = route.name === 'item' ? byId.get(route.id) : undefined;
   const loading = useStore((s) => s.loading);
   useEffect(() => { if (route.name === 'item' && notes.length && !item && !loading) go({ name: 'journal' }, true); }, [route, item, notes.length, loading]);
-  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name;
+  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name === 'habit' || route.name === 'habit-edit' ? 'habits' : route.name;
   const activeTab = active === 'tags' ? 'search' : active;
   useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
 
@@ -107,11 +111,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         </button>
       </nav>
 
-      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name}>
+      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name === 'habit' || route.name === 'habit-edit' ? `${route.name}:${route.id}` : route.name}>
         {route.name === 'journal' && <Feed notes={notes} filter={route.filter} onRecordVideo={recordVideo} shareText={shareText} />}
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
         {route.name === 'tasks' && <TasksView notes={notes} />}
         {route.name === 'ask' && <AskView notes={notes} />}
+        {route.name === 'habits' && <HabitStackView day={route.day} />}
+        {route.name === 'habit' && <HabitDetail id={route.id} />}
+        {route.name === 'habit-edit' && <HabitEditor id={route.id} />}
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
@@ -123,7 +130,8 @@ export function Shell({ shareText }: { shareText?: string }) {
 
       <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
-      {route.name !== 'item' && route.name !== 'settings' && route.name !== 'calendar' && route.name !== 'ask' && (
+      {route.name === 'habits' && <button className="fab" onClick={() => go({ name: 'habit-edit', id: 'new' })} aria-label="New habit"><Plus /></button>}
+      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit'].includes(route.name) && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">
@@ -141,6 +149,7 @@ export function Shell({ shareText }: { shareText?: string }) {
             <button onClick={() => { setSheet(false); newVideo(); }}><span className="s-ico c"><Camera /></span><b>Video journal</b><small>Up to 5 minutes</small></button>
             <button onClick={() => { setSheet(false); newItem('note'); }}><span className="s-ico n"><FileText /></span><b>Note</b><small>Long-form writing</small></button>
             <button onClick={() => { setSheet(false); newItem('task'); }}><span className="s-ico t"><ListChecks /></span><b>Task list</b><small>Reminders with checkboxes</small></button>
+            <button onClick={() => { setSheet(false); go({ name: 'habit-edit', id: 'new' }); }}><span className="s-ico h"><Layers /></span><b>Habit</b><small>Repeat it, tick small steps</small></button>
           </div>
         </div>
       )}

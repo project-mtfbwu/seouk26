@@ -98,6 +98,7 @@ export const SUGGESTIONS = [
   'How regular was I this week?',
   'How was my mood this week?',
   'What did I plan for today?',
+  'How consistent were my habits this week?',
   'What was stressing me lately?',
 ];
 

@@ -35,7 +35,12 @@
     // Daily AI caps (UTC day). Anyone can make a key pair, so these bound cost and abuse.
     "AI_DAILY_CALLS_PER_KEY": "800",
     "AI_DAILY_AUDIO_MIN_PER_KEY": "240",
-    "AI_DAILY_CALLS_TOTAL": "4000"
+    "AI_DAILY_CALLS_TOTAL": "4000",
+    // Web Push sender identity (RFC 8292). The private key is a secret: wrangler secret put VAPID_PRIVATE
+    "VAPID_PUBLIC": "BL7ja9d1QM_w79qywdryx687d6vmq98DPf54EdoqaEYrrBhdnD1u_G7n7A3P3IFDiO_oEMI3Oe-lw8lwrrcF-I8",
+    "VAPID_SUBJECT": "https://seouk26.project-mtfbwu.workers.dev"
   },
+  // HabitStack reminders: check every minute for reminders due in each time zone.
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }
