@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, Moon, RefreshCw, Share, Sparkles, Trash2 } from 'lucide-react';
+import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, Moon, RefreshCw, Share, Sparkles, Trash2 } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
@@ -16,6 +16,7 @@ import { THEME_LABEL, type ThemePref } from '../lib/theme';
 import { bytes } from '../lib/format';
 import { install, isIOS, isStandalone, useCanInstall } from '../lib/ui';
 import { Header } from './Header';
+import { setPrefs, usePrefs } from '../lib/overviewStore';
 import { back } from '../lib/router';
 
 /** iOS Settings: grouped inset lists with leading icon tiles. */
@@ -47,6 +48,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
             </div>
           </Row>
         </Group>
+        <RecordingGroup />
         <AiGroup />
         <Group title="Sync" foot="Cloudflare stores only ciphertext: D1 holds encrypted rows, R2 holds encrypted recordings.">
           <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? 'Sync failed' : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
@@ -101,6 +103,22 @@ function AiGroup() {
 }
 
 /** iOS switch. */
+/** Recording: how a new video reaches the journal (synced, so phone and laptop behave the same). */
+function RecordingGroup() {
+  const prefs = usePrefs();
+  const review = !!prefs.reviewVideo;
+  return (
+    <Group title="Recording" foot="The overlay is drawn on screen only; the saved video stays clean. Voice notes always send when you let go, like WhatsApp.">
+      <Row icon={<Video />} tone="red" label="Save videos right away" detail={review ? 'Off: you see Retake / Save first' : 'On: a video goes to the journal when you stop'}>
+        <Switch on={!review} label="Save videos right away" onChange={(v) => setPrefs({ reviewVideo: !v })} />
+      </Row>
+      <Row icon={<ScanLine />} tone="blue" label="Video log overlay" detail={prefs.hideHud ? 'Off: plain video' : 'On: log number, date, time and length over your videos'}>
+        <Switch on={!prefs.hideHud} label="Video log overlay" onChange={(v) => setPrefs({ hideHud: !v })} />
+      </Row>
+    </Group>
+  );
+}
+
 function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)}><i /></button>;
 }

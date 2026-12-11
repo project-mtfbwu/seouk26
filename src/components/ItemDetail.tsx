@@ -188,7 +188,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
           <div className="d-media">
             {draft.attachments.map((a) => (
               <div key={a.blobId} className="d-media-item">
-                {a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} />}
+                {a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} n={draft} />}
                 <div className="d-media-meta"><span>{timeLabel(a.createdAt)}</span><button onClick={() => void detach(a)} aria-label="Delete recording"><Trash2 /></button></div>
               </div>
             ))}

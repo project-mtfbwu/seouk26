@@ -73,7 +73,7 @@ export const EntryCard = memo(function EntryCard({ n, onOpen, threadDown, thread
         )}
         {n.attachments.length > 0 && (
           <div className="post-media" onClick={stop}>
-            {n.attachments.map((a) => <div key={a.blobId}>{a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} />}</div>)}
+            {n.attachments.map((a) => <div key={a.blobId}>{a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} n={n} />}</div>)}
           </div>
         )}
         <Translation n={n} />

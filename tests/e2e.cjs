@@ -96,9 +96,27 @@ async function restore(page, phrase) {
   await page.waitForTimeout(2500);
   await shot(page, '08-camera-recording');
   await page.getByLabel('Stop recording').click();
+  await page.locator('.post .media').first().waitFor({ timeout: 15000 });
+  if (await page.locator('.cam').count()) throw new Error('camera still open after an auto-saved video');
+  log('video journal saved straight away when you stop (no Save tap)');
+
+  // Settings → Recording → "Save videos right away" off brings back Retake / Save
+  await page.goto(URL + '#/settings');
+  await page.getByRole('switch', { name: 'Save videos right away' }).click();
+  if (await page.getByRole('switch', { name: 'Save videos right away' }).getAttribute('aria-checked') !== 'false') throw new Error('switch did not turn off');
+  await page.goto(URL + '#/');
+  await page.locator('.feed-composer').getByLabel('Record a video journal').click();
+  await page.getByLabel('Start recording').click();
+  await page.waitForTimeout(1500);
+  await page.getByLabel('Stop recording').click();
+  await page.getByRole('button', { name: 'Retake' }).waitFor();
   await page.getByRole('button', { name: 'Save to journal' }).click();
-  await page.locator('.post .media').waitFor({ timeout: 15000 });
-  log('video journal saved');
+  await page.waitForFunction(() => document.querySelectorAll('.post .media').length === 2, null, { timeout: 15000 });
+  await page.goto(URL + '#/settings');
+  await page.getByRole('switch', { name: 'Save videos right away' }).click();
+  await page.goto(URL + '#/');
+  await page.locator('.post .media').first().waitFor();
+  log('with the setting off, Retake / Save shows first; turned back on after');
 
   // --- Messenger-style hold: press and hold the video, pick a reaction ---
   const vpost = page.locator('.post', { has: page.locator('.media') }).first();
@@ -174,10 +192,25 @@ async function restore(page, phrase) {
   await p2.waitForFunction(() => document.querySelectorAll('.post .vn').length === 2 && document.querySelector('.post .media'));
   await p2.locator('.post').filter({ has: p2.locator('.vn') }).first().getByLabel('Play voice note').click();
   await p2.waitForSelector('.vn.playing', { timeout: 10000 });
-  await p2.getByLabel('Play video journal').click();
+  await p2.getByLabel('Play video journal').first().click();
   await p2.waitForFunction(() => { const v = document.querySelector('.media video'); return v && v.currentTime > 0.3; }, null, { timeout: 10000 });
+  // the overlay runs live during playback: its timecode follows the video
+  const tc = () => p2.locator('.media .hud dd').nth(3).textContent();
+  const tc1 = await tc(); await p2.waitForTimeout(600); const tc2 = await tc();
+  if (!tc1 || tc1 === tc2) throw new Error(`HUD timecode did not advance: ${tc1} → ${tc2}`);
   await p2.waitForTimeout(400);
   await shot(p2, '12-journal-dark');
+  log(`video overlay is live while playing (${tc1} → ${tc2})`);
+  // Settings → "Video log overlay" off removes it
+  await p2.goto(URL + '#/settings');
+  await p2.getByRole('switch', { name: 'Video log overlay' }).click();
+  await p2.goto(URL + '#/');
+  await p2.locator('.post .media').first().waitFor();
+  if (await p2.locator('.hud').count()) throw new Error('overlay still shown after turning it off');
+  await p2.goto(URL + '#/settings');
+  await p2.getByRole('switch', { name: 'Video log overlay' }).click();
+  await p2.goto(URL + '#/');
+  log('overlay switch in Settings hides and shows it');
   log('device 2: restored from phrase; voice + video fetched from R2 and decrypted');
   await p2.keyboard.press('Control+k');
   await p2.keyboard.type('clou');
@@ -194,7 +227,7 @@ async function restore(page, phrase) {
   const ctx3 = await browser.newContext({ ...devices['iPhone 13'], permissions: ['microphone', 'camera'] });
   const p3 = await ctx3.newPage();
   await restore(p3, phrase);
-  await p3.locator('.post .media').waitFor({ timeout: 15000 });
+  await p3.locator('.post .media').first().waitFor({ timeout: 15000 });
   await p3.waitForTimeout(500);
   await shot(p3, '16-mobile-journal');
   await p3.locator('.tabbar [aria-label="Tasks"]').click();

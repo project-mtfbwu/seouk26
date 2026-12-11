@@ -32,10 +32,17 @@ export interface AudioSession {
   elapsed(): number;
 }
 
+/**
+ * Mic settings for a natural voice. Echo cancellation and automatic gain are off:
+ * nothing plays while you record, and both thin and brighten speech (on iPhone they
+ * switch on the phone-call voice mode). Light noise suppression stays on for outdoors.
+ */
+const VOICE: MediaTrackConstraints = { channelCount: 1, echoCancellation: false, autoGainControl: false, noiseSuppression: true };
+
 export async function startAudio(): Promise<AudioSession> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: VOICE });
   const mime = pick(AUDIO_TYPES);
-  const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32_000 });
+  const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 64_000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
 
@@ -86,7 +93,7 @@ export async function startAudio(): Promise<AudioSession> {
 export async function openCamera(facingMode: 'user' | 'environment') {
   return navigator.mediaDevices.getUserMedia({
     video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-    audio: { echoCancellation: true, noiseSuppression: true },
+    audio: VOICE,
   });
 }
 

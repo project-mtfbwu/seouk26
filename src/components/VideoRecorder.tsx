@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, SwitchCamera, X, Lock } from 'lucide-react';
 import { fmtTime, openCamera, posterFrame, readyForSeeking, recordVideo, VIDEO_MAX_SECONDS } from '../lib/recorder';
 import { addMedia } from '../lib/store';
+import { getPrefs } from '../lib/overviewStore';
+import { VideoHud, useHudOn } from './VideoHud';
 import type { Attachment } from '../lib/types';
 
 type Phase = 'camera' | 'recording' | 'review' | 'saving';
+type Take = { blob: Blob; mime: string; duration: number; url: string };
 const R = 44, C = 2 * Math.PI * R;
 
 /**
@@ -19,8 +22,10 @@ export function VideoRecorder({ onClose, onSaved }: { onClose: () => void; onSav
   const thumb = useRef<string | undefined>(undefined);
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [phase, setPhase] = useState<Phase>('camera');
+  const takeRef = useRef<Take | undefined>(undefined);
+  const hud = useHudOn();
   const [elapsed, setElapsed] = useState(0);
-  const [take, setTake] = useState<{ blob: Blob; mime: string; duration: number; url: string }>();
+  const [take, setTake] = useState<Take>();
   const [err, setErr] = useState('');
   const [ready, setReady] = useState(false);
 
@@ -72,10 +77,12 @@ export function VideoRecorder({ onClose, onSaved }: { onClose: () => void; onSav
     const t = await r.stop();
     stream.current?.getTracks().forEach((x) => x.stop());
     stream.current = null;
-    setTake({ ...t, url: URL.createObjectURL(t.blob) });
-    setPhase('review');
+    const next = { ...t, url: URL.createObjectURL(t.blob) };
+    setTake(next); takeRef.current = next;
+    // Settings → Recording: save straight to the journal (default), or show Retake / Save first
+    if (getPrefs().reviewVideo) setPhase('review'); else void save(next);
   }
-  async function save() {
+  async function save(take = takeRef.current) {
     if (!take) return;
     setPhase('saving');
     try {
@@ -93,6 +100,7 @@ export function VideoRecorder({ onClose, onSaved }: { onClose: () => void; onSav
         ? <video ref={live} autoPlay muted playsInline className={`cam-feed ${facing === 'user' ? 'mirror' : ''}`} />
         : <video ref={review} src={take?.url} autoPlay loop playsInline className="cam-feed" onLoadedMetadata={(e) => void readyForSeeking(e.currentTarget).then(() => e.currentTarget?.play())} />}
 
+      {hud && (phase === 'camera' || phase === 'recording') && <VideoHud live duration={phase === 'recording' ? elapsed : 0} state={phase === 'recording' ? 'rec' : 'ready'} />}
       <div className="cam-top">
         <button className="cam-icon" onClick={onClose} disabled={phase === 'recording' || phase === 'saving'} aria-label="Close"><X /></button>
         {phase === 'recording'
@@ -122,7 +130,7 @@ export function VideoRecorder({ onClose, onSaved }: { onClose: () => void; onSav
         )}
         {(phase === 'review' || phase === 'saving') && (
           <>
-            <button className="cam-ghost" onClick={() => { setTake(undefined); setPhase('camera'); }} disabled={phase === 'saving'}><RotateCcw /> Retake</button>
+            <button className="cam-ghost" onClick={() => { setTake(undefined); takeRef.current = undefined; setPhase('camera'); }} disabled={phase === 'saving'}><RotateCcw /> Retake</button>
             <button className="cam-save" onClick={() => void save()} disabled={phase === 'saving'}>
               {phase === 'saving' ? <><Loader2 className="spin" /> Encrypting…</> : <>Save to journal</>}
             </button>

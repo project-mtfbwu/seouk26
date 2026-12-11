@@ -1262,3 +1262,33 @@ button.he-row:hover { background: var(--bg-hover); }
 /* the hold menu floats above a dimmed page: raised surface in dark mode so it does not melt into it */
 :root[data-theme="dark"] .pm-react, :root[data-theme="dark"] .pm-list { background: var(--bg-input); box-shadow: 0 8px 28px rgba(0, 0, 0, .6), 0 0 0 1px var(--border-hairline); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pm-react, :root:not([data-theme="light"]) .pm-list { background: var(--bg-input); box-shadow: 0 8px 28px rgba(0, 0, 0, .6), 0 0 0 1px var(--border-hairline); } }
+
+/* ---------- Video log HUD (overlay only; Settings → Recording turns it off) ---------- */
+.media, .cam { container-type: size; }
+.hud { --hud: #8fe9ff; position: absolute; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--font-mono); font-size: clamp(7px, 2.1cqw, 13px); line-height: 1.35; letter-spacing: .04em; text-shadow: 0 0 4px rgba(0, 200, 255, .55), 0 1px 1px rgba(0, 0, 0, .8); text-transform: uppercase; }
+.hud::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .07) 2px 3px); }
+.hud-tabs { position: absolute; top: 4.5%; left: 3%; display: flex; align-items: stretch; border: 1px solid color-mix(in srgb, var(--hud) 70%, transparent); border-radius: 6px; padding: 2px; gap: 2px; background: rgba(0, 20, 30, .35); }
+.hud-tabs > * { padding: .25em .9em; border-radius: 4px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.hud-tabs b { background: color-mix(in srgb, var(--hud) 25%, transparent); }
+.hud-tabs i { background: rgba(255, 140, 50, .25); color: #ffb37a; text-shadow: 0 0 4px rgba(255, 120, 40, .6); }
+.hud-tabs i.on { background: rgba(255, 60, 60, .35); color: #ffd0d0; }
+.hud-rec { position: absolute; top: calc(4.5% + 2.6em); left: 3.4%; color: #ff6b6b; font-weight: 700; animation: hud-blink 1s steps(2) infinite; text-shadow: 0 0 6px rgba(255, 60, 60, .8); }
+.hud-data { position: absolute; left: 3%; bottom: 6%; display: grid; gap: .4em; }
+.media:has(video[controls]) .hud-data { bottom: calc(6% + 58px); }
+.hud-mark { display: flex; align-items: center; gap: .4em; font-size: 1.15em; }
+.hud-mark svg { width: 1.3em; height: 1.3em; }
+.hud-mark b { font-weight: 800; text-transform: none; letter-spacing: .02em; }
+.hud-mark small { font-size: .7em; opacity: .8; }
+.hud dl { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: .8em; }
+.hud dt { opacity: .8; } .hud dd { margin: 0; font-weight: 600; }
+.cam .hud { z-index: 1; }
+.cam .hud-tabs { top: calc(70px + env(safe-area-inset-top)); }
+.cam .hud-rec { top: calc(70px + env(safe-area-inset-top) + 2.6em); }
+.cam .hud-data { bottom: calc(150px + env(safe-area-inset-bottom)); }
+.cam .hud { font-size: clamp(9px, 2.6cqw, 14px); }
+@container (max-width: 360px) { .hud-tabs span:nth-of-type(2) { display: none; } }
+@keyframes hud-blink { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .hud-rec { animation: none; } }
+.poster-hit { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; display: block; }
+.poster-hit:hover .media-play { transform: scale(1.06); }
+.poster-hit:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -3px; }

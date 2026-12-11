@@ -11,17 +11,17 @@ import { getState } from '../lib/store';
 const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export const habitTag = (h: Habit) => h.title.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'habit';
 
-/** A short two-note chime (Web Audio), so the end of a timer is heard without any sound file. */
+/** A soft, low two-note chime (Web Audio, A3 then E4), so the end of a timer is heard without any sound file. */
 function chime() {
   try {
     const ac = new AudioContext();
-    [660, 880].forEach((f, i) => {
+    [220, 330].forEach((f, i) => {
       const o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = f; o.type = 'sine';
       g.gain.setValueAtTime(0.0001, ac.currentTime + i * 0.25);
-      g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + i * 0.25 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + i * 0.25 + 0.6);
-      o.connect(g).connect(ac.destination); o.start(ac.currentTime + i * 0.25); o.stop(ac.currentTime + i * 0.25 + 0.65);
+      g.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + i * 0.25 + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + i * 0.25 + 0.9);
+      o.connect(g).connect(ac.destination); o.start(ac.currentTime + i * 0.25); o.stop(ac.currentTime + i * 0.25 + 0.95);
     });
     setTimeout(() => void ac.close(), 1500);
   } catch { /* no audio */ }

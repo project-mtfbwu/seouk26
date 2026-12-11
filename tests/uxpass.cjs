@@ -27,10 +27,10 @@ const SCREENS = [
 ];
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'chromium' });
+  const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   let total = 0;
   for (const scheme of ['light', 'dark']) {
-    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: scheme });
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: scheme, permissions: ['camera', 'microphone'] });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => { total++; console.log('✗ page error:', e.message); });
     await p.addInitScript((scheme) => { localStorage.setItem('sk:test', '1'); localStorage.setItem('sk:theme', scheme); }, scheme);
@@ -62,6 +62,21 @@ const SCREENS = [
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
+    // camera with the live video-log overlay, then the saved video post with it
+    await p.evaluate(() => { location.hash = '#/'; });
+    await p.locator('.feed-composer').getByLabel('Record a video journal').click();
+    await p.getByLabel('Start recording').click();
+    await p.waitForSelector('.cam .hud'); await p.waitForTimeout(1500);
+    total += (await uxCheck(p, `camera recording (${scheme})`, { primary: ['.cam [aria-label="Stop recording"]'], scope: '.cam' })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-camera-recording.png` });
+    await p.getByLabel('Stop recording').click();
+    await p.locator('.post .media .hud').first().waitFor({ timeout: 15000 });
+    await p.locator('.post .media').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(400);
+    total += (await uxCheck(p, `video post with overlay (${scheme})`, { primary: [] })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-video-post.png` });
+    await p.locator('.post .media').first().click();
+    await p.waitForFunction(() => { const v = document.querySelector('.media video'); return v && v.currentTime > 0.5; }, null, { timeout: 10000 });
+    await p.screenshot({ path: `${OUT}/${scheme}-video-playing.png` });
     // hold a post (Messenger): reactions + actions
     await p.evaluate(() => { location.hash = '#/'; });
     await p.waitForSelector('.post');
