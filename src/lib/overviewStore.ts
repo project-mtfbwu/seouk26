@@ -108,7 +108,7 @@ export async function runOverview(p: Period, manual = false): Promise<void> {
 }
 
 // ---- morning review (synced setting; the reminder itself goes through push.ts) ----------------
-export interface Prefs { morning?: { on: boolean; time: string } }
+export interface Prefs { morning?: { on: boolean; time: string }; tags?: string[] }
 export function usePrefs(): Prefs {
   return useStore((s) => (s.keys ? ((s.extras.find((x) => x.id === extraId('prefs')) as DigestRow | undefined)?.prefs ?? NONE) : NONE));
 }

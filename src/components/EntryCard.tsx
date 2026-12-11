@@ -1,4 +1,7 @@
-import { Pin, Lock, MessageSquarePlus, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
+import { memo, useState } from 'react';
+import { Pin, Lock, MessageSquarePlus, Smile, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
+import { useLongPress } from '../lib/longPress';
+import { PostMenu } from './PostMenu';
 import type { Note } from '../lib/types';
 import { save } from '../lib/store';
 import { ago, noteTitle } from '../lib/format';
@@ -20,10 +23,12 @@ const KIND_LABEL = { note: 'Note', task: 'Tasks', journal: 'Journal' } as const;
  * line when entries continue the same day), name · time header, content,
  * media, and a quiet icon action row. Hairline separators, no colour bands.
  */
-export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
+export const EntryCard = memo(function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
   n: Note; onOpen: () => void; threadDown?: boolean; threadUp?: boolean; compact?: boolean; query?: string;
 }) {
   const done = n.tasks.filter((t) => t.done).length;
+  const [menu, setMenu] = useState<{ x: number; y: number; held: boolean } | null>(null);
+  const press = useLongPress((x, y) => setMenu({ x, y, held: true }));
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const toggleStar = (e: React.MouseEvent) => { stop(e); save({ ...n, starred: !n.starred }); };
   const trash = (e: React.MouseEvent) => {
@@ -39,7 +44,7 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
   }
 
   return (
-    <article className={`post ${threadUp ? 't-up' : ''} ${compact ? 'compact' : ''}`} onClick={onOpen} tabIndex={0}
+    <article className={`post ${threadUp ? 't-up' : ''} ${compact ? 'compact' : ''} ${menu ? 'held' : ''}`} onClick={onOpen} tabIndex={0} {...press}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(); }} aria-label={title || 'Journal entry'}>
       <div className="post-gutter">
         <Avatar size={40} />
@@ -75,12 +80,15 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
         {n.tags.length > 0 && <div className="post-tags">{n.tags.map((t) => <a key={t} href={`#/tag/${encodeURIComponent(normTag(t))}`} onClick={(e) => { e.preventDefault(); stop(e); go({ name: 'tag', tag: normTag(t) }); }}>#{t}</a>)}</div>}
         <footer className="post-actions">
           <button onClick={(e) => { stop(e); onOpen(); }} aria-label="Open and add to this"><MessageSquarePlus /></button>
+          <button onClick={(e) => { stop(e); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left + r.width / 2, y: r.bottom, held: false }); }} aria-label="React or more actions" aria-haspopup="dialog"><Smile /></button>
           <button onClick={toggleStar} className={n.starred ? 'starred' : ''} aria-label={n.starred ? 'Unstar' : 'Star'} aria-pressed={n.starred}>
             <Star fill={n.starred ? 'currentColor' : 'none'} />
           </button>
           {!n.trashed && <button onClick={trash} aria-label="Move to trash"><Trash2 /></button>}
         </footer>
       </div>
+      {menu && <PostMenu n={n} at={menu} held={menu.held} onClose={() => setMenu(null)} onOpen={onOpen} />}
     </article>
   );
-}
+}, (a, b) => a.n === b.n && a.threadDown === b.threadDown && a.threadUp === b.threadUp && a.compact === b.compact && a.query === b.query);
+// onOpen is left out on purpose: callers pass a fresh arrow each render that always opens the same item

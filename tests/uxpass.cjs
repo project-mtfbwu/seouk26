@@ -20,7 +20,9 @@ const SCREENS = [
   ['ask chat', '#/ask/chat', '.chat-empty', ['.ask-bar .ask-input']],
   ['notes', '#/notes', '.view', ['.fab']],
   ['tasks', '#/tasks', '.tasks-v', ['.tk-fab']],
-  ['search', '#/search', '.search-pill', []],
+  ['search', '#/search', '.srch.home .search-pill', []],
+  ['search results', '#/search?q=market', '.srch.results .result-count', []],
+  ['tags', '#/tags', '.tags-home', ['.big-pill input']],
   ['settings', '#/settings', '.view', []],
 ];
 
@@ -60,6 +62,15 @@ const SCREENS = [
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
+    // hold a post (Messenger): reactions + actions
+    await p.evaluate(() => { location.hash = '#/'; });
+    await p.waitForSelector('.post');
+    const pb = await p.locator('.post').first().boundingBox();
+    await p.mouse.move(pb.x + pb.width / 2, pb.y + 30); await p.mouse.down(); await p.waitForTimeout(650); await p.mouse.up();
+    await p.waitForSelector('.pm'); await p.waitForTimeout(350);
+    total += (await uxCheck(p, `hold menu (${scheme})`, { primary: ['.pm-react button'], scope: '.pm' })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-hold-menu.png` });
+    await p.keyboard.press('Escape');
     // Ask → Overview with AI on: the written summary card (one real AI call on made-up entries)
     await p.evaluate(() => { window.__sk.createNote('journal', { body: 'Meditated ten minutes, then a calm walk by the lake. Felt good.', mood: 4 }); window.__sk.setAi({ enabled: true, auto: false }); });
     await p.evaluate(() => { location.hash = '#/ask'; });

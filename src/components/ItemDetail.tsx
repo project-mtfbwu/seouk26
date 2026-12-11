@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { addMedia, destroy, getNote, mergeMachine, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
+import { useSavedTags } from '../lib/savedTags';
 import { MOODS, isYmd, today, withDay, ymd } from '../lib/calendar';
 import { dayTitle, shortDay } from './Calendar';
 import { Archive, ArchiveRestore, CalendarDays, Folder, FolderInput, Pin, PinOff } from 'lucide-react';
@@ -45,7 +46,9 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   const everyNote = useStore((st) => st.notes);
   const stored = draft.tags.map(normTag);
   const textTags = [...new Set([...inlineTags(draft.body), ...inlineTags(draft.title), ...draft.tasks.flatMap((t) => inlineTags(t.text))])].filter((t) => !stored.includes(t));
-  const suggest = useMemo(() => tagCounts(everyNote).map(([t]) => t).filter((t) => !stored.includes(t)).slice(0, 50), [everyNote, stored.join()]);
+  const savedTags = useSavedTags();
+  const suggest = useMemo(() => [...new Set([...tagCounts(everyNote).map(([t]) => t), ...savedTags])].filter((t) => !stored.includes(t)).slice(0, 50), [everyNote, stored.join(), savedTags]);
+  const quick = suggest.filter((t) => !textTags.includes(t)).slice(0, 8);
 
   // Take changes synced from another device unless we have unsaved typing.
   // Transcripts and AI results arrive as silent edits; fold them in even while typing.
@@ -204,6 +207,12 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
             onKeyDown={(e) => { if (e.key === 'Enter' && normTag(tagInput)) { update({ tags: [...new Set([...draft.tags, normTag(tagInput)])] }, true); setTagInput(''); } }} />
           <datalist id="sk-tag-list">{suggest.map((t) => <option key={t} value={t} />)}</datalist>
         </div>
+        {quick.length > 0 && (
+          <div className="d-quick" aria-label="Add one of your tags">
+            {quick.map((t) => <button key={t} className="chip" onClick={() => update({ tags: [...new Set([...draft.tags, t])] }, true)} aria-label={`Add tag ${t}`}>+ #{t}</button>)}
+            <a className="chip ghost" href="#/tags">Manage tags</a>
+          </div>
+        )}
       </div>
 
       {picker && <FolderPicker current={draft.folderId} onClose={() => setPicker(false)}

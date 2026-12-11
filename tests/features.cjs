@@ -47,7 +47,7 @@ async function seed(page) {
   void ids; void devices;
 
   if (run(1)) {
-    const box = () => page.getByRole('textbox', { name: 'Search' });
+    const box = () => page.getByRole('combobox', { name: 'Search' });
     const searchFor = async (q) => {
       await page.goto(URL + '#/search');
       await box().fill(q);
@@ -140,13 +140,13 @@ async function seed(page) {
     await page.goto(URL + `#/item/${ids.cafe}`);
     const opts = await page.$$eval('#sk-tag-list option', (o) => o.map((x) => x.value));
     ok(opts.includes('home') && opts.includes('walk'), 'tags: tag field suggests existing tags');
-    await page.getByLabel('Add tag').fill('coffee');
-    await page.getByLabel('Add tag').press('Enter');
+    await page.getByLabel('Add tag', { exact: true }).fill('coffee');
+    await page.getByLabel('Add tag', { exact: true }).press('Enter');
     await page.locator('.d-tags a', { hasText: '#coffee' }).click();
     await page.waitForTimeout(150);
     ok(page.url().includes('#/tag/coffee'), 'tags: chip on detail opens the tag');
     await page.goto(URL + '#/search');
-    await page.getByRole('textbox', { name: 'Search' }).fill('river');
+    await page.getByRole('combobox', { name: 'Search' }).fill('river');
     await page.waitForTimeout(150);
     ok(await page.locator('.post mark', { hasText: 'river' }).isVisible() && await page.locator('.post .tag-link').first().isVisible(), 'tags: search highlight and tag links coexist');
     await page.goto(URL + '#/');
@@ -298,10 +298,10 @@ async function seed(page) {
     await page.waitForTimeout(150);
     ok(!(await page.locator('.post', { hasText: 'Café list' }).count()), 'archive: gone from Notes');
     await page.goto(URL + '#/search');
-    await page.getByRole('textbox', { name: 'Search' }).fill('cafe');
+    await page.getByRole('combobox', { name: 'Search' }).fill('cafe');
     await page.waitForTimeout(150);
     ok(!(await page.locator('.feed-list .post').count()), 'archive: gone from Search');
-    await page.getByRole('textbox', { name: 'Search' }).fill('cafe is:archived');
+    await page.getByRole('combobox', { name: 'Search' }).fill('cafe is:archived');
     await page.waitForTimeout(150);
     ok((await page.locator('.feed-list .post').count()) === 1, 'archive: is:archived finds it');
     await page.goto(URL + '#/notes/archive');
@@ -313,11 +313,11 @@ async function seed(page) {
     ok(!(await state(ids.cafe)).archived, 'archive: Unarchive brings it back');
     // search in: + palette /
     await page.goto(URL + '#/search');
-    await page.getByRole('textbox', { name: 'Search' }).fill('in:clients');
+    await page.getByRole('combobox', { name: 'Search' }).fill('in:clients');
     await page.waitForTimeout(150);
     let r = await page.$$eval('.feed-list .post', (e) => e.map((x) => x.getAttribute('aria-label')));
     ok(r.length === 1 && r[0] === 'Calm breathing', 'search: in:clients');
-    await page.getByRole('textbox', { name: 'Search' }).fill('in:work breathing');
+    await page.getByRole('combobox', { name: 'Search' }).fill('in:work breathing');
     await page.waitForTimeout(150);
     ok((await page.locator('.feed-list .post').count()) === 1, 'search: in:work includes subfolders');
     await page.keyboard.press('Control+k');

@@ -100,6 +100,25 @@ async function restore(page, phrase) {
   await page.locator('.post .media').waitFor({ timeout: 15000 });
   log('video journal saved');
 
+  // --- Messenger-style hold: press and hold the video, pick a reaction ---
+  const vpost = page.locator('.post', { has: page.locator('.media') }).first();
+  const vb = await vpost.locator('.media').boundingBox();
+  await page.mouse.move(vb.x + vb.width / 2, vb.y + vb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.getByRole('dialog', { name: 'React and actions' }).waitFor({ timeout: 2000 });
+  await shot(page, '08b-hold-menu');
+  if (await page.locator('video').evaluate((v) => !v.paused).catch(() => false)) throw new Error('holding the video also played it');
+  await page.getByRole('button', { name: 'Great 😄' }).click();
+  await vpost.locator('.post-head .mood', { hasText: '😄' }).waitFor({ timeout: 2000 });
+  if (await page.getByRole('dialog', { name: 'React and actions' }).count()) throw new Error('menu did not close');
+  if (!/#\/$|#\/journal|#\/?$/.test(page.url()) && /#\/item\//.test(page.url())) throw new Error('hold also opened the post');
+  const fs2 = await vpost.locator('.post-head .mood').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  const base = await vpost.locator('.post-head b').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  if (fs2 < base * 1.9) throw new Error(`mood emoji not 2x (${fs2} vs ${base})`);
+  log(`hold the video → reactions; 😄 set as mood; emoji ${fs2}px vs text ${base}px`);
+
   // --- note (Apple Notes) and task list (Reminders) ---
   await page.goto(URL + '#/notes');
   await page.locator('.hdr .pill-btn').click();

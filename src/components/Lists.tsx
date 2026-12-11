@@ -1,10 +1,10 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileText, FolderPlus, History, ListChecks, Pin, Plus, Search as SearchIcon, X } from 'lucide-react';
+import { CheckCircle2, FileText, FolderPlus, Hash, History, ListChecks, Pin, Plus, Search as SearchIcon, X } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { folderPath } from '../lib/groups';
 import { FolderRows, GroupedList, SortMenu, newFolder, useSort } from './Folders';
 import { clearRecentSearches, recentSearches, rememberSearch, search } from '../lib/search';
-import { tagCounts } from '../lib/tags';
+import { useAllTags } from '../lib/savedTags';
 import { useIncremental } from '../lib/useIncremental';
 import type { Note } from '../lib/types';
 import { createNote } from '../lib/store';
@@ -99,10 +99,19 @@ const CHIPS = [
  * X Explore: pill search field, kind chips, recent searches and your tags.
  * Search runs on this device over decrypted notes (src/lib/search.ts).
  */
+/**
+ * Google-style search: with nothing typed, one big box sits in the middle of the
+ * screen with your recent searches and tags under it. Type and the same box moves
+ * to the top, with suggestions under it and results below (Google results page).
+ */
 export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: string }) {
   const [q, setQ] = useState(initial);
   const [chip, setChip] = useState('');
   const [recent, setRecent] = useState(recentSearches);
+  const [focus, setFocus] = useState(false);
+  const [hi, setHi] = useState(-1);
+  // a link to #/search?q=… while Search is open (palette, a tag chip) replaces the query
+  useEffect(() => { setQ(initial); }, [initial]);
   const typed = `${q} ${chip}`.trim();
   // Results follow the typing at low priority, so keystrokes never wait for a big list to redraw.
   const full = useDeferredValue(typed);
@@ -111,59 +120,94 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
   const results = useMemo(() => search(notes, full, { folderName: (id) => folderPath(id, folders) || undefined }), [notes, full, folders]);
   const { shown, sentinel } = useIncremental(results, 15);
   const similar = useSimilar(notes, q, results);
-  const tags = useMemo(() => tagCounts(notes).slice(0, 12), [notes]);
-  const typingTag = /(^|\s)#([^\s]*)$/.exec(q);
-  const tagSuggest = typingTag ? tagCounts(notes).filter(([t]) => t.startsWith(typingTag[2].toLowerCase())).slice(0, 6) : [];
-  const set = (v: string) => { setQ(v); history.replaceState(null, '', `#/search${v ? `?q=${encodeURIComponent(v)}` : ''}`); };
-  const keep = () => { rememberSearch(q); setRecent(recentSearches()); };
+  const allTags = useAllTags(notes);
+  const home = !q && !chip;
+  // suggestions under the box: your past searches that start the same way, then matching tags
+  const sugg = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!t) return [] as { kind: 'recent' | 'tag'; text: string; sub?: string }[];
+    const last = /(?:^|\s)#?([^\s#]*)$/.exec(q)?.[1].toLowerCase() ?? '';
+    const r = recent.filter((x) => x.toLowerCase().startsWith(t) && x.toLowerCase() !== t).slice(0, 4).map((x) => ({ kind: 'recent' as const, text: x }));
+    const g = last ? allTags.filter(([x]) => x.startsWith(last) && !q.toLowerCase().includes('#' + x)).slice(0, 5).map(([x, c]) => ({ kind: 'tag' as const, text: q.replace(/#?[^\s#]*$/, `#${x} `), sub: c ? `#${x} · ${c} item${c > 1 ? 's' : ''}` : `#${x}` })) : [];
+    return [...r, ...g];
+  }, [q, recent, allTags]);
+  const open = focus && sugg.length > 0;
+  const set = (v: string) => { setQ(v); setHi(-1); history.replaceState(null, '', `#/search${v ? `?q=${encodeURIComponent(v)}` : ''}`); };
+  const keep = (v = q) => { rememberSearch(v); setRecent(recentSearches()); };
+  const pick = (v: string) => { set(v); if (!v.endsWith(' ')) keep(v); };
+  const fine = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches;
   return (
-    <section className="view">
-      <div className="hdr"><div className="hdr-row">
-        <label className="search-pill">
-          <SearchIcon />
-          <input autoFocus value={q} placeholder="Search words, #tags, is:voice" aria-label="Search" enterKeyHint="search"
-            onChange={(e) => set(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { keep(); (e.target as HTMLInputElement).blur(); } }} />
-          {q && <button onClick={() => set('')} aria-label="Clear"><X /></button>}
-        </label>
-      </div>
-        <nav className="chips" aria-label="Filter by kind">
+    <section className={`view srch ${home ? 'home' : 'results'}`}>
+      <div className="srch-top">
+        {home && <h1 className="srch-title">Search</h1>}
+        <div className="srch-box">
+          <label className="search-pill big">
+            <SearchIcon />
+            <input autoFocus={fine} value={q} placeholder="Search your journal, notes and tasks" aria-label="Search" enterKeyHint="search"
+              role="combobox" aria-expanded={open} aria-controls="srch-sugg" aria-autocomplete="list" aria-activedescendant={open && hi >= 0 ? `sg-${hi}` : undefined}
+              onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+              onChange={(e) => set(e.target.value)}
+              onKeyDown={(e) => {
+                if (open && e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => (h + 1) % sugg.length); }
+                else if (open && e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => (h <= 0 ? sugg.length : h) - 1); }
+                else if (e.key === 'Escape') setFocus(false);
+                else if (e.key === 'Enter') { if (open && hi >= 0) { e.preventDefault(); pick(sugg[hi].text); } else { keep(); (e.target as HTMLInputElement).blur(); } }
+              }} />
+            {q && <button onClick={() => set('')} aria-label="Clear"><X /></button>}
+          </label>
+          {open && (
+            <ul className="srch-sugg" id="srch-sugg" role="listbox" aria-label="Suggestions">
+              {sugg.map((x, i) => (
+                <li key={x.kind + x.text} id={`sg-${i}`} role="option" aria-selected={i === hi} className={i === hi ? 'on' : ''}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => pick(x.text)}>
+                  {x.kind === 'recent' ? <History aria-hidden /> : <Hash aria-hidden />}<span>{x.kind === 'recent' ? x.text : x.sub}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <nav className="chips srch-chips" aria-label="Filter by kind">
           {CHIPS.map((c) => <button key={c.id} className={chip === c.id ? 'on' : ''} aria-pressed={chip === c.id} onClick={() => setChip(c.id)}>{c.label}</button>)}
         </nav>
       </div>
-      <div className="feed-list">
-        {tagSuggest.length > 0 && (
-          <div className="explore tight">
-            {tagSuggest.map(([t, c]) => <button key={t} className="trend" onClick={() => set(q.replace(/#[^\s]*$/, `#${t} `))}><b>#{t}</b><span>{c} item{c > 1 ? 's' : ''}</span></button>)}
-          </div>
-        )}
-        {!full && (
-          <div className="explore">
-            {recent.length > 0 && <>
-              <div className="explore-head"><h2>Recent</h2><button className="link-btn" onClick={() => { clearRecentSearches(); setRecent([]); }}>Clear all</button></div>
-              {recent.map((r) => <button key={r} className="recent" onClick={() => set(r)}><History /><span>{r}</span></button>)}
-            </>}
-            {tags.length > 0 && <>
-              <div className="explore-head"><h2>Your tags</h2><a className="link-btn" href="#/tags">See all</a></div>
-              {tags.map(([t, c]) => <button key={t} className="trend" onClick={() => go({ name: 'tag', tag: t })}><b>#{t}</b><span>{c} item{c > 1 ? 's' : ''}</span></button>)}
-            </>}
-            <h2>Search tips</h2>
+      {home ? (
+        <div className="srch-home">
+          {recent.length > 0 && (
+            <section aria-labelledby="sr-recent">
+              <div className="explore-head"><h2 id="sr-recent">Recent</h2><button className="link-btn" onClick={() => { clearRecentSearches(); setRecent([]); }}>Clear all</button></div>
+              <ul className="srch-recent">
+                {recent.slice(0, 6).map((r) => <li key={r}><button className="recent" onClick={() => set(r)}><History /><span>{r}</span></button></li>)}
+              </ul>
+            </section>
+          )}
+          {allTags.length > 0 && (
+            <section aria-labelledby="sr-tags">
+              <div className="explore-head"><h2 id="sr-tags">Your tags</h2><a className="link-btn" href="#/tags">Manage</a></div>
+              <div className="chips wrap">{allTags.slice(0, 16).map(([t, c]) => <button key={t} onClick={() => set(`#${t} `)}>#{t}{c ? <small>{c}</small> : null}</button>)}</div>
+            </section>
+          )}
+          <details className="srch-tips">
+            <summary>Search tips</summary>
             <ul className="tips">
               <li><code>calm river</code> every word, any order</li>
               <li><code>"felt calm"</code> exact phrase · <code>-work</code> leave out</li>
               <li><code>#travel</code> tag · <code>in:work</code> folder · <code>is:voice</code> <code>is:video</code> <code>is:open</code> <code>is:starred</code> <code>is:archived</code></li>
             </ul>
-            <p className="muted small">Search happens on this device, over your decrypted notes. Nothing is sent to the server.</p>
-          </div>
-        )}
-        {full && results.length > 0 && <div className="result-count">{results.length} result{results.length > 1 ? 's' : ''}</div>}
-        {full && <ResultCards items={shown} query={dq} />}
-        {full && sentinel}
-        {full && !results.length && !similar.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
-        {full && similar.length > 0 && <>
-          <div className="result-count sem"><Sparkles /> Similar meaning</div>
-          {similar.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
-        </>}
-      </div>
+          </details>
+          <p className="muted small srch-private">Search runs on this device. Nothing is sent to the server.</p>
+        </div>
+      ) : (
+        <div className="feed-list">
+          {full && results.length > 0 && <div className="result-count">{results.length} result{results.length > 1 ? 's' : ''}</div>}
+          {full && <ResultCards items={shown} query={dq} />}
+          {full && sentinel}
+          {full && !results.length && !similar.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
+          {full && similar.length > 0 && <>
+            <div className="result-count sem"><Sparkles /> Similar meaning</div>
+            {similar.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
+          </>}
+        </div>
+      )}
     </section>
   );
 }
