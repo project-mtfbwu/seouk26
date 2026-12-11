@@ -1265,28 +1265,41 @@ button.he-row:hover { background: var(--bg-hover); }
 
 /* ---------- Video log HUD (overlay only; Settings → Recording turns it off) ---------- */
 .media, .cam { container-type: size; }
-.hud { --hud: #8fe9ff; position: absolute; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--font-mono); font-size: clamp(7px, 2.1cqw, 13px); line-height: 1.35; letter-spacing: .04em; text-shadow: 0 0 4px rgba(0, 200, 255, .55), 0 1px 1px rgba(0, 0, 0, .8); text-transform: uppercase; }
+.hud { --hud: #8fe9ff; position: absolute; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--font-mono); font-size: max(6px, 1.5cqw); line-height: 1.2; letter-spacing: .04em; text-shadow: 0 0 4px rgba(0, 200, 255, .55), 0 1px 1px rgba(0, 0, 0, .8); text-transform: uppercase; }
 .hud::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .07) 2px 3px); }
-.hud-tabs { position: absolute; top: 4.5%; left: 3%; display: flex; align-items: stretch; border: 1px solid color-mix(in srgb, var(--hud) 70%, transparent); border-radius: 6px; padding: 2px; gap: 2px; background: rgba(0, 20, 30, .35); }
-.hud-tabs > * { padding: .25em .9em; border-radius: 4px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.hud-tabs { position: absolute; top: 4%; left: 2.5%; display: flex; align-items: stretch; border: 1px solid color-mix(in srgb, var(--hud) 70%, transparent); border-radius: 4px; padding: 1px; gap: 1px; background: rgba(0, 20, 30, .35); }
+.hud-tabs > * { padding: .2em .6em; border-radius: 3px; font-style: normal; font-weight: 600; white-space: nowrap; }
 .hud-tabs b { background: color-mix(in srgb, var(--hud) 25%, transparent); }
 .hud-tabs i { background: rgba(255, 140, 50, .25); color: #ffb37a; text-shadow: 0 0 4px rgba(255, 120, 40, .6); }
 .hud-tabs i.on { background: rgba(255, 60, 60, .35); color: #ffd0d0; }
-.hud-rec { position: absolute; top: calc(4.5% + 2.6em); left: 3.4%; color: #ff6b6b; font-weight: 700; animation: hud-blink 1s steps(2) infinite; text-shadow: 0 0 6px rgba(255, 60, 60, .8); }
-.hud-data { position: absolute; left: 3%; bottom: 6%; display: grid; gap: .4em; }
+.hud-rec { position: absolute; top: calc(4% + 2.2em); left: 2.8%; color: #ff6b6b; font-weight: 700; animation: hud-blink 1s steps(2) infinite; text-shadow: 0 0 6px rgba(255, 60, 60, .8); }
+.hud-data { position: absolute; left: 2.5%; bottom: 5%; display: grid; gap: .25em; }
 .media:has(video[controls]) .hud-data { bottom: calc(6% + 58px); }
-.hud-mark { display: flex; align-items: center; gap: .4em; font-size: 1.15em; }
+.hud-mark { display: flex; align-items: center; gap: .35em; font-size: 1.05em; }
 .hud-mark svg { width: 1.3em; height: 1.3em; }
 .hud-mark b { font-weight: 800; text-transform: none; letter-spacing: .02em; }
 .hud-mark small { font-size: .7em; opacity: .8; }
-.hud dl { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: .8em; }
+.hud dl { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: .6em; }
 .hud dt { opacity: .8; } .hud dd { margin: 0; font-weight: 600; }
 .cam .hud { z-index: 1; }
 .cam .hud-tabs { top: calc(70px + env(safe-area-inset-top)); }
 .cam .hud-rec { top: calc(70px + env(safe-area-inset-top) + 2.6em); }
 .cam .hud-data { bottom: calc(150px + env(safe-area-inset-bottom)); }
-.cam .hud { font-size: clamp(9px, 2.6cqw, 14px); }
-@container (max-width: 360px) { .hud-tabs span:nth-of-type(2) { display: none; } }
+.cam .hud { font-size: max(7px, 1.9cqw); }
+/* small cards: a shorter readout (date, time, timecode), like a corner slate */
+@container (max-width: 520px) { .hud-tabs span:nth-of-type(2), .hud-mark small, .hud .x { display: none; } }
+/* our fullscreen: the player box (video + overlay) fills the screen */
+.media-fs-btn { position: absolute; top: 6px; right: 6px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+.media-fs-btn svg { width: 18px; height: 18px; }
+.media.fs { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; }
+.media:fullscreen { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; border: 0; border-radius: 0; }
+.media.fs video, .media:fullscreen video { object-fit: contain; }
+/* full screen: the same 1.5% of the picture's width, so the readout grows in proportion */
+.media.fs .hud, .media:fullscreen .hud { font-size: max(6px, calc(min(100cqw, 100cqh * var(--arn, 1.7778)) * .015)); }
+/* in full screen the readout sits on the picture itself, not in the letterbox bars */
+.media.fs .hud, .media:fullscreen .hud { inset: 0; margin: auto; width: min(100cqw, 100cqh * var(--arn, 1.7778)); height: min(100cqh, 100cqw / var(--arn, 1.7778)); }
+.media.fs .media-fs-btn { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); }
+html.media-fs-open, html.media-fs-open body { overflow: hidden; }
 @keyframes hud-blink { 50% { opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .hud-rec { animation: none; } }
 .poster-hit { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; display: block; }

@@ -77,6 +77,13 @@ const SCREENS = [
     await p.locator('.post .media').first().click();
     await p.waitForFunction(() => { const v = document.querySelector('.media video'); return v && v.currentTime > 0.5; }, null, { timeout: 10000 });
     await p.screenshot({ path: `${OUT}/${scheme}-video-playing.png` });
+    // our full screen keeps the overlay (the browser's own full screen shows the bare video)
+    await p.getByRole('button', { name: 'Full screen' }).click();
+    await p.waitForFunction(() => { const m = document.querySelector('.media.fs, .media:fullscreen'); return m && m.querySelector('.hud') && m.getBoundingClientRect().height >= window.innerHeight - 2; }, null, { timeout: 5000 });
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `${OUT}/${scheme}-video-fullscreen.png` });
+    await p.getByRole('button', { name: 'Exit full screen' }).click();
+    await p.waitForFunction(() => !document.querySelector('.media.fs') && !document.fullscreenElement);
     // hold a post (Messenger): reactions + actions
     await p.evaluate(() => { location.hash = '#/'; });
     await p.waitForSelector('.post');

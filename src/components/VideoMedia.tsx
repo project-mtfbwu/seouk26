@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Loader2 } from 'lucide-react';
+import { Play, Loader2, Maximize, Minimize } from 'lucide-react';
 import type { Attachment } from '../lib/types';
 import { mediaUrl } from '../lib/store';
 import { fmtTime, readyForSeeking } from '../lib/recorder';
@@ -23,6 +23,30 @@ export function VideoMedia({ a, n }: { a: Attachment; n?: Note }) {
     return () => cancelAnimationFrame(raf);
   }, [playing, hud]);
   const [loading, setLoading] = useState(false);
+  // Our own fullscreen: the whole player (video + overlay) goes fullscreen, not the bare <video>,
+  // so the overlay stays. Where the Fullscreen API is missing (iPhone) it fills the screen with CSS.
+  const box = useRef<HTMLDivElement>(null);
+  const [fs, setFs] = useState(false);
+  useEffect(() => {
+    const on = () => setFs(document.fullscreenElement === box.current && !!box.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  useEffect(() => {
+    if (!fs || document.fullscreenElement) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFs(false); };
+    document.documentElement.classList.add('media-fs-open');
+    window.addEventListener('keydown', esc);
+    return () => { document.documentElement.classList.remove('media-fs-open'); window.removeEventListener('keydown', esc); };
+  }, [fs]);
+  function toggleFs(e?: React.SyntheticEvent) {
+    e?.preventDefault(); e?.stopPropagation();
+    const el = box.current; if (!el) return;
+    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+    if (fs) { setFs(false); return; }
+    if (el.requestFullscreen) el.requestFullscreen().then(() => setFs(true), () => setFs(true));
+    else setFs(true);
+  }
   async function load(e: React.MouseEvent) {
     e.stopPropagation();
     setLoading(true);
@@ -31,10 +55,11 @@ export function VideoMedia({ a, n }: { a: Attachment; n?: Note }) {
   const tx = <div className="vid-tx" onClick={(e) => e.stopPropagation()}><TranscriptBlock a={a} /></div>;
   if (url) return (
     <>
-      <div className="media" onClick={(e) => e.stopPropagation()}>
-        <video ref={vid} src={url} controls autoPlay playsInline poster={a.thumb} onSeeked={(e) => setPos(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.duration === Infinity) void readyForSeeking(v).then(() => v.play()); }} />
+      <div ref={box} className={`media${fs ? ' fs' : ''}`} onClick={(e) => e.stopPropagation()}>
+        <video ref={vid} src={url} controls controlsList="nofullscreen" autoPlay playsInline onDoubleClick={toggleFs} poster={a.thumb} onSeeked={(e) => setPos(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+          onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth) { box.current?.style.setProperty('--ar', `${v.videoWidth} / ${v.videoHeight}`); box.current?.style.setProperty('--arn', String(v.videoWidth / v.videoHeight)); } if (v.duration === Infinity) void readyForSeeking(v).then(() => v.play()); }} />
         {hud && <VideoHud n={n} duration={a.duration} pos={pos} state={playing ? 'play' : 'paused'} />}
+        <button className="media-fs-btn" onClick={toggleFs} aria-label={fs ? 'Exit full screen' : 'Full screen'}>{fs ? <Minimize /> : <Maximize />}</button>
       </div>
       {tx}
     </>
