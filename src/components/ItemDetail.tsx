@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { addMedia, destroy, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
+import { MOODS, isYmd, today, withDay, ymd } from '../lib/calendar';
+import { dayTitle, shortDay } from './Calendar';
+import { CalendarDays } from 'lucide-react';
 import type { Attachment, Note } from '../lib/types';
 import { newId } from '../lib/types';
 import { dayLabel, timeLabel } from '../lib/format';
@@ -12,7 +15,7 @@ import { Header } from './Header';
 import { VoiceNote } from './VoiceNote';
 import { VideoMedia } from './VideoMedia';
 
-export const MOODS = ['😄', '🙂', '😐', '😕', '😢'];
+export { MOODS };
 const TITLE = { note: 'Note', task: 'Reminders', journal: 'Entry' } as const;
 
 /**
@@ -100,6 +103,16 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
           placeholder={draft.kind === 'task' ? 'List name' : draft.kind === 'journal' ? 'Title (optional)' : 'Title'}
           onChange={(e) => update({ title: e.target.value })} />
 
+        <div className="d-when">
+          {draft.kind === 'journal' ? (
+            <DateChip label={`${dayTitle(ymd(draft.createdAt))} · ${timeLabel(draft.createdAt)}`} value={ymd(draft.createdAt)} aria="Entry date"
+              onChange={(d) => d && update({ createdAt: withDay(draft.createdAt, d) }, true)} />
+          ) : (
+            <DateChip label={isYmd(draft.date) ? dayTitle(draft.date) : 'Add date'} value={draft.date ?? ''} aria="Date" muted={!isYmd(draft.date)}
+              onChange={(d) => update({ date: d || undefined }, true)} onClear={isYmd(draft.date) ? () => update({ date: undefined }, true) : undefined} />
+          )}
+        </div>
+
         {draft.kind === 'journal' && (
           <div className="moods" role="radiogroup" aria-label="Mood">
             {MOODS.map((m) => <button key={m} role="radio" aria-checked={draft.mood === m} className={draft.mood === m ? 'on' : ''} onClick={() => update({ mood: draft.mood === m ? undefined : m }, true)}>{m}</button>)}
@@ -112,6 +125,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
               <li key={t.id} className={`${t.done ? 'done' : ''} ${justDone.has(t.id) ? 'leaving' : ''}`}>
                 <button className="rm-check" role="checkbox" aria-checked={t.done} aria-label={t.text} onClick={() => toggleTask(t.id)}><Check /></button>
                 <input value={t.text} aria-label="Reminder" onChange={(e) => update({ tasks: draft.tasks.map((x) => x.id === t.id ? { ...x, text: e.target.value } : x) })} />
+                <DueButton due={t.due} onChange={(due) => update({ tasks: draft.tasks.map((x) => x.id === t.id ? { ...x, due } : x) }, true)} />
                 <button className="rm-del" onClick={() => update({ tasks: draft.tasks.filter((x) => x.id !== t.id) }, true)} aria-label="Delete reminder"><X /></button>
               </li>
             ))}
@@ -170,3 +184,27 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
     </section>
   );
 }
+
+/** A chip that opens the native date picker (a transparent date input sits on top of it). */
+function DateChip({ label, value, aria, onChange, onClear, muted }: { label: string; value: string; aria: string; onChange: (d: string) => void; onClear?: () => void; muted?: boolean }) {
+  return (
+    <span className={`date-chip ${muted ? 'muted' : ''}`}>
+      <CalendarDays />
+      <span>{label}</span>
+      <input type="date" value={value} aria-label={aria} onChange={(e) => onChange(e.target.value)} />
+      {onClear && <button onClick={onClear} aria-label={`Clear ${aria.toLowerCase()}`}><X /></button>}
+    </span>
+  );
+}
+
+/** Apple Reminders: a small calendar button per reminder; once set, "Due …" (amber when overdue). */
+function DueButton({ due, onChange }: { due?: string; onChange: (d: string | undefined) => void }) {
+  const late = isYmd(due) && due < today();
+  return (
+    <span className={`due-btn ${isYmd(due) ? 'set' : ''} ${late ? 'late' : ''}`}>
+      {isYmd(due) ? <span>{shortDay(due)}</span> : <CalendarDays />}
+      <input type="date" value={due ?? ''} aria-label="Due date" onChange={(e) => onChange(e.target.value || undefined)} />
+    </span>
+  );
+}
+

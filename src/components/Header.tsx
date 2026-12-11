@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import { Avatar } from './Avatar';
 
 /** X's sticky translucent header, with optional back arrow and underline tabs. */
 export function Header<T extends string>({ title, sub, onBack, tabs, tab, onTab, right }: {
@@ -8,7 +9,8 @@ export function Header<T extends string>({ title, sub, onBack, tabs, tab, onTab,
   return (
     <div className="hdr">
       <div className="hdr-row">
-        {onBack && <button className="hdr-back" onClick={onBack} aria-label="Back"><ArrowLeft /></button>}
+        {onBack ? <button className="hdr-back" onClick={onBack} aria-label="Back"><ArrowLeft /></button>
+          : <a className="hdr-me" href="#/settings" aria-label="Settings"><Avatar size={32} /></a>}
         <div className="hdr-title"><h1>{title}</h1>{sub && <span>{sub}</span>}</div>
         <span className="spacer" />
         {right}

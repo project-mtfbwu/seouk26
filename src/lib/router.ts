@@ -8,6 +8,7 @@ export type Route =
   | { name: 'search'; q?: string }
   | { name: 'settings' }
   | { name: 'tags' }
+  | { name: 'calendar'; view?: 'month' | 'upcoming' | 'year'; day?: string }
   | { name: 'tag'; tag: string }
   | { name: 'item'; id: string };
 
@@ -21,6 +22,7 @@ export function parse(hash: string): Route {
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
     case 'tags': return { name: 'tags' };
+    case 'calendar': return { name: 'calendar', view: (b as 'upcoming' | 'year') || 'month', day: q.get('d') ?? undefined };
     case 'tag': return b ? { name: 'tag', tag: decodeURIComponent(b) } : { name: 'tags' };
     case 'item': return b ? { name: 'item', id: b } : { name: 'journal' };
     default: return { name: 'journal', filter: (b as 'text' | 'voice' | 'video') || 'all' };
@@ -34,6 +36,7 @@ export function href(r: Route): string {
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
     case 'tag': return `#/tag/${encodeURIComponent(r.tag)}`;
+    case 'calendar': return `#/calendar${r.view && r.view !== 'month' ? `/${r.view}` : ''}${r.day ? `?d=${r.day}` : ''}`;
     default: return `#/${r.name}`;
   }
 }

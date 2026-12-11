@@ -412,6 +412,65 @@ button.ios-row:active { background: var(--bg-pressed); }
 .pal-empty { padding: 24px; text-align: center; color: var(--fg-muted); }
 
 /* ---------- responsive: X breakpoints ---------- */
+
+/* ---------- calendar (Google / Apple Calendar month, Daylio year) ---------- */
+.hdr-me { display: none; margin-right: 4px; border-radius: 50%; }
+.pill-btn.ghost { background: none; color: var(--fg-default); border: 1px solid var(--border-hairline); }
+.cal-bar { display: flex; align-items: center; gap: 6px; padding: 12px 12px 8px 16px; }
+.cal-bar h2 { font-size: var(--size-xl); font-weight: 800; margin: 0; }
+.cal-bar .muted { margin-left: 8px; }
+.cal-grid { padding: 0 8px 8px; border-bottom: 1px solid var(--border-hairline); touch-action: pan-y; }
+.cal-dow, .cal-week { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal-dow span { text-align: center; font-size: var(--size-xs); font-weight: 600; color: var(--fg-muted); padding: 4px 0; }
+.cal-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 64px; padding: 6px 0 4px; border-radius: 12px; color: var(--fg-default); transition: background var(--motion-fast); }
+@media (hover: hover) { .cal-day:hover { background: var(--bg-hover); } }
+.cal-day:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.cal-day.out { color: var(--fg-muted); opacity: .55; }
+.cal-num { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-weight: 600; font-size: var(--size-sm); }
+.cal-day.today .cal-num { color: var(--accent); font-weight: 800; }
+.cal-day.sel .cal-num { background: var(--fg-default); color: var(--bg-app); }
+.cal-day.sel.today .cal-num { background: var(--accent); color: var(--fg-on-accent); }
+.cal-mood { height: 16px; font-size: 13px; line-height: 16px; }
+.cal-dots { display: flex; gap: 3px; height: 6px; }
+.cal-dots i, .year-legend i { display: block; width: 6px; height: 6px; border-radius: 50%; }
+.dot-journal { background: var(--kind-journal); } .dot-note { background: var(--kind-note); } .dot-task { background: var(--kind-task); } .dot-due { background: var(--kind-due); }
+.cal-agenda-head { display: flex; align-items: center; padding: 14px 16px 8px; }
+.cal-agenda-head h3 { margin: 0; font-size: var(--size-lg); font-weight: 800; }
+.cal-empty { padding: 4px 16px 24px; color: var(--fg-muted); }
+.cal-agenda { padding-bottom: 24px; }
+.due-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border-hairline); }
+.due-row.done .due-text span { color: var(--fg-muted); text-decoration: line-through; }
+.due-text { flex: 1; display: flex; flex-direction: column; text-align: left; color: var(--fg-default); }
+.due-text small { color: var(--fg-muted); font-size: var(--size-sm); }
+.day-sep.overdue { color: var(--kind-due); }
+.year { padding-bottom: 32px; }
+.year-grid { display: grid; grid-template-columns: 22px repeat(12, minmax(10px, 22px)); justify-content: center; gap: 4px 6px; padding: 4px 16px 12px 8px; }
+.year-row { display: contents; }
+.year-m, .year-d { font-size: 10px; color: var(--fg-muted); text-align: center; line-height: 14px; }
+.year-d { text-align: right; padding-right: 4px; }
+.px { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; background: var(--bg-chip); }
+.px.none { background: none; }
+.px.today { outline: 1.5px solid var(--fg-default); outline-offset: 1px; }
+.px.m1 { background: var(--mood-1); } .px.m2 { background: var(--mood-2); } .px.m3 { background: var(--mood-3); } .px.m4 { background: var(--mood-4); } .px.m5 { background: var(--mood-5); }
+.year-legend { display: flex; justify-content: center; gap: 14px; padding: 0 16px; flex-wrap: wrap; font-size: var(--size-sm); }
+.year-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.year-legend i { width: 12px; height: 12px; border-radius: 3px; }
+/* detail: dates */
+.d-when { display: flex; gap: 8px; margin: 6px 0 14px; }
+.date-chip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--radius-pill); background: var(--bg-chip); color: var(--text-date, var(--fg-default)); font-size: var(--size-sm); font-weight: 600; }
+.date-chip.muted { background: none; border: 1px dashed var(--border-hairline); color: var(--fg-muted); }
+.date-chip svg.lucide { width: 15px; height: 15px; }
+.date-chip input, .due-btn input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.date-chip input::-webkit-calendar-picker-indicator, .due-btn input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.date-chip button { position: relative; z-index: 1; display: grid; place-items: center; color: var(--fg-muted); margin-right: -6px; }
+.due-btn { position: relative; display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--radius-pill); color: var(--fg-muted); font-size: var(--size-xs); font-weight: 600; flex: none; }
+.due-btn svg.lucide { width: 16px; height: 16px; }
+.due-btn:not(.set) { opacity: 0; }
+.reminders li:hover .due-btn, .reminders li:focus-within .due-btn, .due-btn.set { opacity: 1; }
+.due-btn.set { background: var(--bg-chip); color: var(--fg-default); }
+.due-btn.late { color: var(--kind-due); }
+@media (hover: none) { .due-btn:not(.set) { opacity: .6; } }
+
 @media (max-width: 1280px) {
   .rail { width: var(--layout-rail-compact); align-items: center; }
   .rail-item span, .rail-me-text { display: none; }
@@ -449,4 +508,6 @@ button.ios-row:active { background: var(--bg-pressed); }
   @keyframes sheet-up { from { transform: translateY(100%); } }
   .post-actions { gap: 32px; }
   .hdr-row { padding-top: env(safe-area-inset-top); }
+  .hdr-me { display: block; }
+  .cal-day { min-height: 54px; }
 }

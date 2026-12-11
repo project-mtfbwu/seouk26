@@ -288,4 +288,10 @@
   --avatar-b: var(--syn-type);
   --avatar-c: var(--syn-control);
   --avatar-d: var(--syn-number);
+  --mood-1: var(--syn-comment);
+  --mood-2: var(--syn-number);
+  --mood-3: var(--syn-function);
+  --mood-4: var(--wb-editor-warning-foreground);
+  --mood-5: var(--syn-string);
+  --kind-due: var(--wb-editor-warning-foreground);
 }

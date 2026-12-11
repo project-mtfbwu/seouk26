@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
+import { CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
 import type { Attachment } from '../lib/types';
 import { go, useRoute, type Route } from '../lib/router';
@@ -12,6 +12,7 @@ import { ItemDetail } from './ItemDetail';
 import { NotesView, SearchView, TasksView } from './Lists';
 import { Settings } from './Settings';
 import { TagView, TagsView } from './Tags';
+import { CalendarView } from './Calendar';
 import { tagCounts } from '../lib/tags';
 import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
@@ -19,11 +20,12 @@ import { VoiceNote } from './VoiceNote';
 
 const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },
+  { name: 'calendar', label: 'Calendar', icon: <CalendarDays /> },
   { name: 'notes', label: 'Notes', icon: <FileText /> },
   { name: 'tasks', label: 'Tasks', icon: <ListChecks /> },
   { name: 'tags', label: 'Tags', icon: <Hash />, railOnly: true },
   { name: 'search', label: 'Search', icon: <Search /> },
-  { name: 'settings', label: 'Settings', icon: <Gear /> },
+  { name: 'settings', label: 'Settings', icon: <Gear />, railOnly: true },
 ];
 
 /**
@@ -52,6 +54,7 @@ export function Shell({ shareText }: { shareText?: string }) {
     { id: 'j', label: 'New journal entry', icon: <PenSquare />, run: () => newItem('journal') },
     { id: 'v', label: 'Record video journal', icon: <Camera />, run: newVideo },
     { id: 'gj', label: 'Go to Journal', icon: <BookOpen />, keys: 'Alt J', run: () => go({ name: 'journal' }) },
+    { id: 'gc', label: 'Go to Calendar', icon: <CalendarDays />, run: () => go({ name: 'calendar' }) },
     { id: 'gt', label: 'Go to Tags', icon: <Hash />, run: () => go({ name: 'tags' }) },
     { id: 'gs', label: 'Go to Settings', icon: <Gear />, run: () => go({ name: 'settings' }) },
     { id: 'th', label: `Theme: ${pref === 'dark-plus' ? 'Light+' : 'Dark+'}`, icon: <Moon />, run: () => setPref(pref === 'dark-plus' ? 'light-plus' : 'dark-plus') },
@@ -105,13 +108,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
+        {route.name === 'calendar' && <CalendarView notes={notes} view={route.view} day={route.day} />}
         {route.name === 'tag' && <TagView notes={notes} tag={route.tag} />}
         {item && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
       </main>
 
       <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
-      {route.name !== 'item' && route.name !== 'settings' && (
+      {route.name !== 'item' && route.name !== 'settings' && route.name !== 'calendar' && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">

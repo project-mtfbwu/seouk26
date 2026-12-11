@@ -15,6 +15,7 @@ import { THEME_LABEL, type ThemePref } from '../lib/theme';
 import { bytes } from '../lib/format';
 import { install, isIOS, isStandalone, useCanInstall } from '../lib/ui';
 import { Header } from './Header';
+import { back } from '../lib/router';
 
 /** iOS Settings: grouped inset lists with leading icon tiles. */
 export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: ThemePref) => void }) {
@@ -29,7 +30,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
 
   return (
     <section className="view">
-      <Header title="Settings" />
+      <Header title="Settings" onBack={() => back({ name: 'journal' })} />
       <div className="ios">
         {!isStandalone() && (
           <Group title="App">
