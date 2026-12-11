@@ -2,6 +2,30 @@ export type Kind = 'note' | 'task' | 'journal';
 /** Row kinds; a folder is stored and synced like a note but never listed as one. */
 export type RowKind = Kind | 'folder';
 
+/** Speech-to-text for one recording (Workers AI Whisper). Encrypted inside the note like everything else. */
+export interface Transcript {
+  text: string;
+  /** language Whisper detected, ISO 639-1 */
+  lang?: string;
+  /** sentences with start/end seconds, for tap-to-seek */
+  segments?: { s: number; e: number; t: string }[];
+  model: string;
+  at: number;
+}
+
+/** AI reading of the whole item (text + transcripts): English translation and mood. */
+export interface Analysis {
+  /** hash of the text that was analysed; a different hash means it is stale */
+  hash: string;
+  lang?: string;
+  /** English translation, or absent when the text is already English */
+  en?: string;
+  /** 1 very low … 5 very good; absent when no feeling is expressed */
+  mood?: number;
+  model: string;
+  at: number;
+}
+
 export interface Attachment {
   blobId: string;
   kind: 'audio' | 'video';
@@ -14,12 +38,15 @@ export interface Attachment {
   /** small JPEG data URL for video cards */
   thumb?: string;
   createdAt: number;
+  transcript?: Transcript;
 }
 
 export interface TaskItem {
   id: string; text: string; done: boolean;
   /** due day, YYYY-MM-DD (phase 3) */
   due?: string;
+  /** when it was ticked, ms (AI phase); older ticks have none */
+  doneAt?: number;
 }
 
 /** The decrypted shape. Every field here is inside the ciphertext; the server sees none of it. */
@@ -41,6 +68,7 @@ export interface Note {
   folderId?: string;
   pinned?: boolean;
   archived?: boolean;
+  ai?: Analysis;
   createdAt: number;
   updatedAt: number;
 }

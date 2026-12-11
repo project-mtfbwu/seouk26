@@ -1,0 +1,177 @@
+/**
+ * /api/ai/*: thin, stateless pass-through to Workers AI.
+ *
+ * The phone only calls these when the user has switched AI on. Audio and text
+ * arrive in plaintext (that is the trade-off the user accepted), are handed to
+ * Workers AI, and the result goes straight back. Nothing is written to D1, R2
+ * or logs except a per-day call counter (ai_usage) used to cap cost and abuse.
+ * No AI Gateway: its request logging is on by default.
+ */
+import { Hono } from 'hono';
+
+export type AiEnv = {
+  AI: Ai;
+  DB: D1Database;
+  AI_DAILY_CALLS_PER_KEY: string;
+  AI_DAILY_AUDIO_MIN_PER_KEY: string;
+  AI_DAILY_CALLS_TOTAL: string;
+};
+type Vars = { pubkey: string; body: Uint8Array };
+
+// Picked from measured tests on 11 Dec 2026 (docs/plan/ai.md).
+export const MODELS = {
+  whisper: '@cf/openai/whisper-large-v3-turbo',
+  llm: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  embed: '@cf/baai/bge-m3',
+} as const;
+
+const MAX_AUDIO_BYTES = 8_000_000;
+const MAX_TEXT = 8000;
+
+/** Whisper's initial_prompt steers spelling and script; a romanized code-mixed sample keeps Hinglish etc. in Latin letters. */
+const SPOKEN_PROMPTS: Record<string, { language?: string; prompt?: string }> = {
+  auto: {},
+  en: { language: 'en' },
+  'hi-en': { prompt: 'Haan yaar, aaj office mein meeting thi, phir evening ko gym gaya. Kal dentist appointment hai.' },
+  'ta-en': { prompt: 'Inniki office-la meeting irundhuchu, apram evening gym ponen. Naalaiku dentist appointment irukku.' },
+  'bn-en': { prompt: 'Aaj office e meeting chhilo, tarpor bikel e gym e gelam. Kal dentist appointment ache.' },
+};
+
+const enc = new TextDecoder();
+const json = <T,>(b: Uint8Array): T | null => { try { return JSON.parse(enc.decode(b)) as T; } catch { return null; } };
+const clip = (s: unknown, n: number) => (typeof s === 'string' ? s.slice(0, n) : '');
+
+function b64(u8: Uint8Array) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Counts the call; returns a 429 message when today's cap is reached. */
+async function meter(env: AiEnv, pubkey: string, audioSec = 0): Promise<string | null> {
+  const day = new Date().toISOString().slice(0, 10);
+  const [mine, all] = await env.DB.batch([
+    env.DB.prepare('SELECT calls, audio_sec FROM ai_usage WHERE day = ?1 AND user_pubkey = ?2').bind(day, pubkey),
+    env.DB.prepare('SELECT COALESCE(SUM(calls),0) AS calls FROM ai_usage WHERE day = ?1').bind(day),
+  ]);
+  const m = (mine.results[0] ?? { calls: 0, audio_sec: 0 }) as { calls: number; audio_sec: number };
+  const total = (all.results[0] as { calls: number }).calls;
+  if (m.calls >= Number(env.AI_DAILY_CALLS_PER_KEY)) return 'daily AI limit reached for this vault';
+  if (audioSec && m.audio_sec + audioSec > Number(env.AI_DAILY_AUDIO_MIN_PER_KEY) * 60) return 'daily transcription limit reached';
+  if (total >= Number(env.AI_DAILY_CALLS_TOTAL)) return 'daily AI limit reached for this app';
+  await env.DB.prepare(
+    `INSERT INTO ai_usage (day, user_pubkey, calls, audio_sec) VALUES (?1, ?2, 1, ?3)
+     ON CONFLICT(day, user_pubkey) DO UPDATE SET calls = calls + 1, audio_sec = audio_sec + ?3`,
+  ).bind(day, pubkey, audioSec).run();
+  return null;
+}
+
+/** Pull the first JSON object out of a model reply (tolerates code fences or stray words). */
+export function parseJsonReply(r: unknown): Record<string, unknown> | null {
+  if (r && typeof r === 'object' && !Array.isArray(r)) return r as Record<string, unknown>;
+  if (typeof r !== 'string') return null;
+  const m = r.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { return JSON.parse(m[0]); } catch { return null; }
+}
+
+const ANALYZE_SYSTEM = `You analyse one entry from a private journal. The writer mixes English with Hindi, Tamil or Bengali, written in Latin letters (Hinglish, Tanglish, Benglish) or native script.
+Reply with JSON only, exactly these keys:
+{"lang": "en" if the text is entirely English, otherwise the ISO 639-1 code of the main non-English language,
+ "english": a faithful, natural English translation of the whole text, or null if it is already entirely English,
+ "mood": the writer's overall feeling as an integer 1-5 (1 very low, 2 low, 3 neutral or mixed, 4 good, 5 very good), or null if no feeling is expressed}
+Translate meaning, not word by word. Keep names. Do not add anything.`;
+
+const CHAT_SYSTEM = (today: string) => `You are the private assistant inside the user's own encrypted journal app. Today is ${today}.
+Answer ONLY from the FACTS and ENTRIES provided.
+- FACTS are exact numbers computed by the app. When the question is about amounts, days, regularity, mood or plans, state the relevant numbers from FACTS word for word. Never recompute or invent numbers.
+- Every time you use something from an entry, put its number in square brackets right after it, like "you went for a walk [2]". Use only numbers that appear in ENTRIES.
+- If the entries do not contain the answer, say so briefly.
+Entries may mix English with Hindi, Tamil or Bengali; answer in clear English. Be warm, short (at most 6 sentences or a short list), and speak to the user as "you".`;
+
+export function aiRoutes() {
+  const ai = new Hono<{ Bindings: AiEnv; Variables: Vars }>();
+
+  /** Body: raw audio (any format Whisper's decoder takes). Query: sec (duration), spoken (auto|en|hi-en|ta-en|bn-en). */
+  ai.post('/transcribe', async (c) => {
+    const audio = c.get('body');
+    if (!audio.length || audio.length > MAX_AUDIO_BYTES) return c.json({ error: 'audio missing or too large' }, 413);
+    const sec = Math.min(600, Math.max(1, Number(c.req.query('sec')) || 30));
+    const over = await meter(c.env, c.get('pubkey'), sec);
+    if (over) return c.json({ error: over }, 429);
+    const spoken = SPOKEN_PROMPTS[c.req.query('spoken') ?? 'auto'] ?? {};
+    const r = await c.env.AI.run(MODELS.whisper, {
+      audio: b64(audio), vad_filter: true,
+      ...(spoken.language ? { language: spoken.language } : {}),
+      ...(spoken.prompt ? { initial_prompt: spoken.prompt } : {}),
+    } as never) as { text?: string; transcription_info?: { language?: string }; segments?: { start: number; end: number; text: string }[] };
+    return c.json({
+      text: (r.text ?? '').trim(),
+      lang: r.transcription_info?.language,
+      segments: (r.segments ?? []).map((s) => ({ s: Math.round(s.start * 10) / 10, e: Math.round(s.end * 10) / 10, t: s.text.trim() })).filter((s) => s.t),
+      model: MODELS.whisper,
+    });
+  });
+
+  /** {text} → {lang, english, mood}. One call gives the translation and the mood. */
+  ai.post('/analyze', async (c) => {
+    const body = json<{ text?: string }>(c.get('body'));
+    const text = clip(body?.text, MAX_TEXT).trim();
+    if (!text) return c.json({ error: 'text required' }, 400);
+    const over = await meter(c.env, c.get('pubkey'));
+    if (over) return c.json({ error: over }, 429);
+    const r = await c.env.AI.run(MODELS.llm, {
+      messages: [{ role: 'system', content: ANALYZE_SYSTEM }, { role: 'user', content: text }],
+      max_tokens: Math.min(2048, 200 + Math.ceil(text.length / 2)),
+      temperature: 0.1,
+      // No response_format: in tests JSON mode made this model return nulls and arrays; a plain prompt returns clean JSON.
+    } as never) as { response?: unknown };
+    const out = parseJsonReply(r.response);
+    if (!out) return c.json({ error: 'model reply unreadable' }, 502);
+    const rawLang = Array.isArray(out.lang) ? out.lang[0] : out.lang;
+    const lang = typeof rawLang === 'string' && /^[a-z]{2,3}$/i.test(rawLang.trim()) ? rawLang.trim().toLowerCase() : undefined;
+    const english = typeof out.english === 'string' && out.english.trim() && lang !== 'en' ? out.english.trim() : null;
+    const m = Math.round(Number(out.mood));
+    const mood = m >= 1 && m <= 5 ? m : null;
+    return c.json({ lang, english, mood, model: MODELS.llm });
+  });
+
+  /** {texts: string[] ≤32} → {vectors: base64 int8[1024][]} (unit length × 127). Vectors are never stored server-side. */
+  ai.post('/embed', async (c) => {
+    const body = json<{ texts?: unknown[] }>(c.get('body'));
+    const texts = (Array.isArray(body?.texts) ? body!.texts : []).slice(0, 32).map((t) => clip(t, 4000).trim() || '.');
+    if (!texts.length) return c.json({ error: 'texts required' }, 400);
+    const over = await meter(c.env, c.get('pubkey'));
+    if (over) return c.json({ error: over }, 429);
+    const r = await c.env.AI.run(MODELS.embed, { text: texts } as never) as { data?: number[][] };
+    const vectors = (r.data ?? []).map((v) => {
+      const norm = Math.hypot(...v) || 1;
+      return b64(Uint8Array.from(Int8Array.from(v, (x) => Math.max(-127, Math.min(127, Math.round((x / norm) * 127))))));
+    });
+    return c.json({ vectors, dims: r.data?.[0]?.length ?? 0, model: MODELS.embed });
+  });
+
+  /** {question, today, facts, entries:[{n,date,text}], history} → server-sent events, Workers AI format. */
+  ai.post('/chat', async (c) => {
+    const b = json<{ question?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[]; history?: { role: string; content: string }[] }>(c.get('body'));
+    const question = clip(b?.question, 1000).trim();
+    if (!question) return c.json({ error: 'question required' }, 400);
+    const over = await meter(c.env, c.get('pubkey'));
+    if (over) return c.json({ error: over }, 429);
+    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 10)
+      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 40)}: ${clip(e.text, 1200)}`).join('\n');
+    const history = (Array.isArray(b?.history) ? b!.history : []).slice(-4)
+      .filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, content: clip(m.content, 1500) }));
+    const stream = await c.env.AI.run(MODELS.llm, {
+      messages: [
+        { role: 'system', content: CHAT_SYSTEM(clip(b?.today, 60) || new Date().toDateString()) },
+        ...history,
+        { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES:\n${entries || '(none)'}\n\nQUESTION: ${question}` },
+      ],
+      stream: true, max_tokens: 700, temperature: 0.3,
+    } as never) as ReadableStream;
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+  });
+
+  return ai;
+}

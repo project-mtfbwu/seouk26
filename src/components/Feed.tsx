@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from 'react';
-import { BookOpen, Pin } from 'lucide-react';
-import { addMedia, createNote } from '../lib/store';
+import { BookOpen, Captions, CaptionsOff, Pin } from 'lucide-react';
+import { addMedia, createNote, useStore } from '../lib/store';
+import { setAi, useAi } from '../lib/ai';
 import type { Attachment, Note } from '../lib/types';
 import { dayKey, dayLabel } from '../lib/format';
 import { go, type Route } from '../lib/router';
@@ -29,7 +30,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
   const { shown, sentinel } = useIncremental(timeline);
   return (
     <section className="view feed">
-      <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} />
+      <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<TranscriptToggle />} />
       <div className="feed-composer">
         <Composer
           placeholder="What's on your mind?"
@@ -73,5 +74,18 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
         {sentinel}
       </div>
     </section>
+  );
+}
+
+/** Page-level show/hide for voice and video transcripts (remembered on this device). */
+export function TranscriptToggle() {
+  const ai = useAi();
+  const any = useStore((st) => st.notes.some((n) => n.attachments.some((a) => a.transcript)));
+  if (!ai.enabled && !any) return null;
+  return (
+    <button className={`icon-btn ${ai.show ? 'on' : ''}`} onClick={() => setAi({ show: !ai.show })} aria-pressed={ai.show}
+      aria-label={ai.show ? 'Hide transcripts' : 'Show transcripts'} title={ai.show ? 'Hide transcripts' : 'Show transcripts'}>
+      {ai.show ? <Captions /> : <CaptionsOff />}
+    </button>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
-import { addMedia, destroy, removeMedia, save, useStore } from '../lib/store';
+import { addMedia, destroy, getNote, mergeMachine, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
 import { MOODS, isYmd, today, withDay, ymd } from '../lib/calendar';
 import { dayTitle, shortDay } from './Calendar';
@@ -18,6 +18,8 @@ import { Composer } from './Composer';
 import { Header } from './Header';
 import { VoiceNote } from './VoiceNote';
 import { VideoMedia } from './VideoMedia';
+import { Translation } from './Transcript';
+import { TranscriptToggle } from './Feed';
 
 export { MOODS };
 const TITLE = { note: 'Note', task: 'Reminders', journal: 'Entry' } as const;
@@ -46,15 +48,20 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   const suggest = useMemo(() => tagCounts(everyNote).map(([t]) => t).filter((t) => !stored.includes(t)).slice(0, 50), [everyNote, stored.join()]);
 
   // Take changes synced from another device unless we have unsaved typing.
-  useEffect(() => { if (!pending.current && note.updatedAt > latest.current.updatedAt) { setDraft(note); latest.current = note; } }, [note]);
-  useEffect(() => () => { clearTimeout(timer.current); if (pending.current) save(latest.current); }, []);
+  // Transcripts and AI results arrive as silent edits; fold them in even while typing.
+  useEffect(() => {
+    if (!pending.current && note.updatedAt > latest.current.updatedAt) { setDraft(note); latest.current = note; return; }
+    const merged = mergeMachine(latest.current, note);
+    if (merged !== latest.current) { latest.current = merged; setDraft(merged); }
+  }, [note]);
+  useEffect(() => () => { clearTimeout(timer.current); if (pending.current) save(mergeMachine(latest.current, getNote(latest.current.id))); }, []);
 
   function update(patch: Partial<Note>, now = false) {
     const next = { ...latest.current, ...patch };
     latest.current = next; setDraft(next);
     clearTimeout(timer.current);
     pending.current = true;
-    const commit = () => { pending.current = false; latest.current = save(latest.current); };
+    const commit = () => { pending.current = false; latest.current = save(mergeMachine(latest.current, getNote(latest.current.id))); };
     if (now) commit(); else timer.current = setTimeout(commit, 450);
   }
   const attach = (a: Attachment) => { update({ attachments: [...latest.current.attachments, a] }, true); toast(a.kind === 'audio' ? 'Voice note added' : 'Video added'); };
@@ -70,7 +77,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
       setTimeout(() => setJustDone((s) => { const n = new Set(s); n.delete(id); return n; }), 900);
       navigator.vibrate?.(10);
     }
-    update({ tasks: draft.tasks.map((x) => x.id === id ? { ...x, done: !x.done } : x) }, true);
+    update({ tasks: draft.tasks.map((x) => x.id === id ? { ...x, done: !x.done, doneAt: x.done ? undefined : Date.now() } : x) }, true);
   }
   function archive() {
     if (draft.archived) { update({ archived: false }, true); toast('Back in your lists'); return; }
@@ -92,6 +99,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
     <section className={`view detail detail-${draft.kind}`}>
       <Header title={TITLE[draft.kind]} sub={`${dayLabel(draft.createdAt)} · ${timeLabel(draft.createdAt)}`} onBack={() => back(fallback)}
         right={<>
+          {draft.attachments.length > 0 && <TranscriptToggle />}
           <button className={`icon-btn ${draft.starred ? 'starred' : ''}`} onClick={() => update({ starred: !draft.starred }, true)} aria-label={draft.starred ? 'Unstar' : 'Star'} aria-pressed={draft.starred}>
             <Star fill={draft.starred ? 'currentColor' : 'none'} />
           </button>
@@ -170,6 +178,8 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         <textarea className="d-body" value={draft.body} aria-label="Body"
           placeholder={draft.kind === 'task' ? 'Notes' : draft.kind === 'journal' ? 'How was today?' : 'Start writing'}
           onChange={(e) => update({ body: e.target.value })} />
+
+        <Translation n={draft} offer />
 
         {draft.attachments.length > 0 && (
           <div className="d-media">

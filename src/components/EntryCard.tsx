@@ -10,6 +10,8 @@ import { RichText } from './RichText';
 import { Avatar } from './Avatar';
 import { VoiceNote } from './VoiceNote';
 import { VideoMedia } from './VideoMedia';
+import { Translation } from './Transcript';
+import { MOOD_EMOJI } from '../lib/ai';
 
 const KIND_LABEL = { note: 'Note', task: 'Tasks', journal: 'Journal' } as const;
 
@@ -49,7 +51,8 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
           {n.kind !== 'journal' && <span className={`kind kind-${n.kind}`}>{KIND_LABEL[n.kind]}</span>}
           <span className="muted">· {ago(n.createdAt)}</span>
           <Lock className="tiny muted" aria-label="Encrypted" />
-          {n.mood && <span className="mood">{n.mood}</span>}
+          {n.mood ? <span className="mood">{n.mood}</span>
+            : n.ai?.mood ? <span className="mood ai" title="Mood guessed by AI" aria-label={`Mood guessed by AI: ${n.ai.mood} of 5`}>{MOOD_EMOJI[n.ai.mood - 1]}<sup>AI</sup></span> : null}
           {n.pinned && <Pin className="tiny muted" aria-label="Pinned" />}
           {n.archived && <span className="kind">Archived</span>}
         </header>
@@ -68,6 +71,7 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
             {n.attachments.map((a) => <div key={a.blobId}>{a.kind === 'audio' ? <VoiceNote a={a} /> : <VideoMedia a={a} />}</div>)}
           </div>
         )}
+        <Translation n={n} />
         {n.tags.length > 0 && <div className="post-tags">{n.tags.map((t) => <a key={t} href={`#/tag/${encodeURIComponent(normTag(t))}`} onClick={(e) => { e.preventDefault(); stop(e); go({ name: 'tag', tag: normTag(t) }); }}>#{t}</a>)}</div>}
         <footer className="post-actions">
           <button onClick={(e) => { stop(e); onOpen(); }} aria-label="Open and add to this"><MessageSquarePlus /></button>

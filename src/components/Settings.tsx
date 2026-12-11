@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Cloud, Download, Eye, KeyRound, LogIn, Moon, RefreshCw, Share, Trash2 } from 'lucide-react';
+import { AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, Moon, RefreshCw, Share, Sparkles, Trash2 } from 'lucide-react';
+import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
 
@@ -46,6 +47,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
             </div>
           </Row>
         </Group>
+        <AiGroup />
         <Group title="Sync" foot="Cloudflare stores only ciphertext: D1 holds encrypted rows, R2 holds encrypted recordings.">
           <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? 'Sync failed' : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
@@ -66,6 +68,41 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
       </div>
     </section>
   );
+}
+
+const CONSENT = 'Turn on AI?\n\nWhen AI is on, this device sends the audio of your recordings and the text of your entries to Cloudflare Workers AI (through this app\'s own server) to transcribe, translate, read the mood and answer your questions.\n\nNothing is stored there: Cloudflare says Workers AI keeps no content and does not train on it. The results are encrypted on this device and synced like everything else.';
+
+function AiGroup() {
+  const ai = useAi();
+  return (
+    <Group title="AI" foot={ai.enabled
+      ? 'Speech: Whisper. Translation, mood and answers: Llama 3.3. Search by meaning: BGE-M3, index kept on this device only. All run on Cloudflare Workers AI and keep nothing.'
+      : 'Off. Nothing leaves this device unencrypted. Turn on for transcripts, translation to English, mood, search by meaning and the Ask tab.'}>
+      <Row icon={<Sparkles />} tone="purple" label="AI features" detail={ai.enabled ? 'On · audio and text go to Cloudflare Workers AI' : 'Off'}>
+        <Switch on={ai.enabled} label="AI features" onChange={(v) => { if (!v || confirm(CONSENT)) setAi({ enabled: v }); }} />
+      </Row>
+      {ai.enabled && <>
+        <Row icon={<AudioLines />} tone="green" label="Auto-transcribe" detail={ai.auto ? 'Every voice note and video, in the background' : 'Only when you tap Transcribe'}>
+          <Switch on={ai.auto} label="Auto-transcribe" onChange={(v) => setAi({ auto: v })} />
+        </Row>
+        <Row icon={<Captions />} tone="blue" label="Show transcripts" detail="Also on each page's header">
+          <Switch on={ai.show} label="Show transcripts" onChange={(v) => setAi({ show: v })} />
+        </Row>
+        <div className="ios-row col">
+          <span className="ios-ico orange"><Languages /></span>
+          <span className="ios-text"><span>I usually speak</span><small>Helps spelling; Hinglish, Tanglish and Benglish stay in English letters</small></span>
+          <div className="seg wrap" role="radiogroup" aria-label="Spoken language">
+            {(Object.keys(SPOKEN_LABEL) as Spoken[]).map((k) => <button key={k} role="radio" aria-checked={ai.spoken === k} className={ai.spoken === k ? 'on' : ''} onClick={() => setAi({ spoken: k })}>{SPOKEN_LABEL[k]}</button>)}
+          </div>
+        </div>
+      </>}
+    </Group>
+  );
+}
+
+/** iOS switch. */
+function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)}><i /></button>;
 }
 
 function Group({ title, foot, children }: { title?: string; foot?: string; children: React.ReactNode }) {

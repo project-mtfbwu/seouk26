@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, FileText, FolderPlus, History, ListChecks, Pin, Plus, Search as SearchIcon, X } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { folderPath } from '../lib/groups';
@@ -11,6 +11,10 @@ import { createNote } from '../lib/store';
 import { go } from '../lib/router';
 import { noteTitle, relLabel } from '../lib/format';
 import { EntryCard } from './EntryCard';
+import { useAi } from '../lib/ai';
+import { SEM_MIN, semantic } from '../lib/vec';
+import { parseQuery } from '../lib/search';
+import { Sparkles } from 'lucide-react';
 import { Header } from './Header';
 
 type NotesFilter = 'all' | 'starred' | 'archive' | 'trash';
@@ -98,6 +102,7 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
   const folders = useStore((st) => st.folders);
   const results = useMemo(() => search(notes, full, { folderName: (id) => folderPath(id, folders) || undefined }), [notes, full, folders]);
   const { shown, sentinel } = useIncremental(results);
+  const similar = useSimilar(notes, q, results);
   const tags = useMemo(() => tagCounts(notes).slice(0, 12), [notes]);
   const typingTag = /(^|\s)#([^\s]*)$/.exec(q);
   const tagSuggest = typingTag ? tagCounts(notes).filter(([t]) => t.startsWith(typingTag[2].toLowerCase())).slice(0, 6) : [];
@@ -145,8 +150,34 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
         {full && results.length > 0 && <div className="result-count">{results.length} result{results.length > 1 ? 's' : ''}</div>}
         {full && shown.map((n) => <EntryCard key={n.id} n={n} compact query={q} onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
         {full && sentinel}
-        {full && !results.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
+        {full && !results.length && !similar.length && <div className="empty"><SearchIcon /><h2>No results{q.trim() ? ` for “${q.trim()}”` : ''}</h2><p>Check the spelling, drop a word, or try a #tag.</p></div>}
+        {full && similar.length > 0 && <>
+          <div className="result-count sem"><Sparkles /> Similar meaning</div>
+          {similar.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => { keep(); go({ name: 'item', id: n.id }); }} />)}
+        </>}
       </div>
     </section>
   );
+}
+
+/**
+ * Search by meaning (AI on): keyword results show instantly; items whose meaning
+ * is close to the query but share no words slide in after ~0.4 s.
+ */
+function useSimilar(notes: Note[], q: string, keyword: Note[]) {
+  const ai = useAi();
+  const [hits, setHits] = useState<{ id: string; score: number }[]>([]);
+  const text = parseQuery(q).words.join(' ');
+  useEffect(() => {
+    setHits([]);
+    if (!ai.enabled || text.length < 3 || !navigator.onLine) return;
+    let live = true;
+    const t = setTimeout(() => { semantic(text, 12).then((r) => { if (live) setHits(r); }).catch(() => undefined); }, 350);
+    return () => { live = false; clearTimeout(t); };
+  }, [text, ai.enabled]);
+  return useMemo(() => {
+    const seen = new Set(keyword.map((n) => n.id));
+    const byId = new Map(notes.map((n) => [n.id, n]));
+    return hits.filter((h) => h.score >= SEM_MIN && !seen.has(h.id)).map((h) => byId.get(h.id)).filter((n): n is Note => !!n && !n.trashed).slice(0, 8);
+  }, [hits, keyword, notes]);
 }

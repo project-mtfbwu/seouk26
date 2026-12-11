@@ -5,6 +5,7 @@ import { mediaUrl } from '../lib/store';
 import { fmtTime, readyForSeeking } from '../lib/recorder';
 import { markPlayed, usePlayed } from '../lib/ui';
 import { Avatar } from './Avatar';
+import { TranscriptBlock } from './Transcript';
 
 const SPEEDS = [1, 1.5, 2];
 
@@ -75,7 +76,13 @@ export function VoiceNote({ a }: { a: Attachment }) {
   const peaks = a.peaks?.length ? a.peaks : Array(48).fill(0.3);
   const p = a.duration ? Math.min(1, t / a.duration) : 0;
   const started = playing || t > 0;
+  const seekTo = async (sec: number) => {
+    const el = await ensure(); if (!el) return;
+    el.currentTime = Math.min(a.duration, sec); setT(el.currentTime);
+    if (el.paused) void toggle();
+  };
   return (
+    <div className="vn-box">
     <div className={`vn ${played ? 'played' : ''} ${playing ? 'playing' : ''}`}>
       <button className="vn-play" onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
         {loading ? <Loader2 className="spin" /> : playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
@@ -92,6 +99,8 @@ export function VoiceNote({ a }: { a: Attachment }) {
       {playing || t > 0
         ? <button className="vn-speed" onClick={cycle} aria-label={`Playback speed ${speed}×`}>{speed}×</button>
         : <Avatar size={44} badge={<span className="vn-badge"><Mic /></span>} />}
+    </div>
+    <TranscriptBlock a={a} time={started ? t : undefined} onSeek={seekTo} />
     </div>
   );
 }

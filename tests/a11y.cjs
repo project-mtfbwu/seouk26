@@ -12,9 +12,17 @@ let bad = 0;
     await p.waitForFunction(() => window.__sk && window.__sk.getState().keys);
     const ids = await p.evaluate(() => { const { createNote, createFolder } = window.__sk; const f = createFolder('Work');
       createNote('journal', { body: 'hello #walk', mood: '🙂' }); createNote('note', { title: 'N', body: 'x', folderId: f.id, pinned: true });
+      // AI-shaped data (no network): a transcript, a translation and an AI mood
+      createNote('journal', { body: 'Aaj bahut kaam tha', ai: { hash: 'x', lang: 'hi', en: 'Lots of work today', mood: 2, model: 'm', at: 1 },
+        attachments: [{ blobId: 'fake-tx', kind: 'audio', mime: 'audio/webm', duration: 6, size: 1, createdAt: 1, peaks: [0.4, 0.6],
+          transcript: { text: 'Went for a walk. Then called mum.', segments: [{ s: 0, e: 2, t: 'Went for a walk.' }, { s: 2, e: 5, t: 'Then called mum.' }], model: 'm', at: 1 } }] });
       return { t: createNote('task', { title: 'L', tasks: [{ id: 'a', text: 'do', done: false, due: '2026-12-20' }] }).id, f: f.id }; });
-    for (const h of ['#/', '#/calendar', '#/calendar/upcoming', '#/calendar/year', '#/notes', `#/folder/${ids.f}`, '#/tasks', '#/tags', '#/tag/walk', '#/search', '#/settings', `#/item/${ids.t}`]) {
-      await p.goto(URL + h); await p.waitForTimeout(400);
+    p.on('dialog', (d) => d.accept());
+    for (const h of ['#/', '#/calendar', '#/calendar/upcoming', '#/calendar/year', '#/notes', `#/folder/${ids.f}`, '#/tasks', '#/tags', '#/tag/walk', '#/search', '#/settings', `#/item/${ids.t}`, '#/ask', '#/ask?chat', '#/settings?ai']) {
+      await p.goto(URL + h.replace(/\?.*$/, '')); await p.waitForTimeout(400);
+      if (h === '#/' && !(await p.locator('.tr-box').count())) await p.getByRole('button', { name: 'See translation' }).first().click();
+      if (h === '#/ask?chat') { await p.getByRole('button', { name: 'How regular was I this week?' }).first().click(); await p.waitForTimeout(300); }
+      if (h === '#/settings?ai') { await p.evaluate(() => window.__sk.setAi({ enabled: true, auto: false })); await p.waitForTimeout(300); }
       await p.addScriptTag({ content: axe.source });
       const r = await p.evaluate(() => window.axe.run(document, { resultTypes: ['violations'] }));
       const serious = r.violations.filter((v) => ['serious', 'critical'].includes(v.impact));

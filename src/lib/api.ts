@@ -9,13 +9,14 @@ export class ApiError extends Error {
 }
 
 /** Signs METHOD \n PATH?QUERY \n TS \n SHA256(BODY) with the phrase-derived Ed25519 key (see worker/auth.ts). */
-async function signed(keys: Keys, method: string, path: string, body?: Uint8Array | Blob) {
+async function signed(keys: Keys, method: string, path: string, body?: Uint8Array | Blob, signal?: AbortSignal) {
   const ts = String(Date.now());
   const bodyHash = body instanceof Blob ? 'UNSIGNED-PAYLOAD' : bytesToHex(sha256(body ?? new Uint8Array()));
   const msg = utf8ToBytes(`${method}\n${path}\n${ts}\n${bodyHash}`);
   const sig = bytesToHex(await ed.signAsync(msg, keys.signKey));
   const res = await fetch(path, {
     method,
+    signal,
     body: body as BodyInit | undefined,
     headers: { 'x-sk-pub': keys.pubkeyHex, 'x-sk-ts': ts, 'x-sk-sig': sig, ...(body && !(body instanceof Blob) ? { 'content-type': 'application/json' } : {}) },
   });
@@ -46,4 +47,41 @@ export const api = {
     return (await signed(keys, 'GET', '/api/usage')).json() as Promise<{ used: number; count: number; quota: number }>;
   },
   async deleteAccount(keys: Keys) { await signed(keys, 'DELETE', '/api/account'); },
+
+  // ---- Workers AI (only called when the user has switched AI on) ----
+  async transcribe(keys: Keys, audio: Uint8Array, sec: number, spoken: string) {
+    const res = await signed(keys, 'POST', `/api/ai/transcribe?sec=${Math.ceil(sec)}&spoken=${encodeURIComponent(spoken)}`, audio);
+    return res.json() as Promise<{ text: string; lang?: string; segments: { s: number; e: number; t: string }[]; model: string }>;
+  },
+  async analyze(keys: Keys, text: string) {
+    const res = await signed(keys, 'POST', '/api/ai/analyze', utf8ToBytes(JSON.stringify({ text })));
+    return res.json() as Promise<{ lang?: string; english: string | null; mood: number | null; model: string }>;
+  },
+  async embed(keys: Keys, texts: string[]) {
+    const res = await signed(keys, 'POST', '/api/ai/embed', utf8ToBytes(JSON.stringify({ texts })));
+    return res.json() as Promise<{ vectors: string[]; dims: number; model: string }>;
+  },
+  /** Streams the answer; calls onText with each new piece. */
+  async chat(keys: Keys, payload: object, onText: (piece: string) => void, signal?: AbortSignal) {
+    const res = await signed(keys, 'POST', '/api/ai/chat', utf8ToBytes(JSON.stringify(payload)), signal);
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        const l = line.trim();
+        if (!l.startsWith('data:') || l.endsWith('[DONE]')) continue;
+        try {
+          const j = JSON.parse(l.slice(5));
+          const piece = typeof j.response === 'string' ? j.response : j.choices?.[0]?.delta?.content;
+          if (typeof piece === 'string' && piece) onText(piece);
+        } catch { /* keep-alive or partial line */ }
+      }
+    }
+  },
 };

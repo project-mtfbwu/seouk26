@@ -139,7 +139,7 @@ function AgendaItems({ items }: { items: DayItem[] }) {
 /** Apple Reminders row: round check, text, the list it belongs to. */
 function DueRow({ it, overdue }: { it: Extract<DayItem, { type: 'due' }>; overdue?: boolean }) {
   const { note, task } = it;
-  const toggle = () => save({ ...note, tasks: note.tasks.map((x) => x.id === task.id ? { ...x, done: !x.done } : x) });
+  const toggle = () => save({ ...note, tasks: note.tasks.map((x) => x.id === task.id ? { ...x, done: !x.done, doneAt: x.done ? undefined : Date.now() } : x) });
   return (
     <div className={`due-row ${task.done ? 'done' : ''}`}>
       <button className="rm-check" role="checkbox" aria-checked={task.done} aria-label={task.text} onClick={toggle}><Check /></button>

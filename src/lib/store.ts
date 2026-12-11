@@ -97,6 +97,7 @@ function clearSession() {
   mediaUrls.forEach((u) => URL.revokeObjectURL(u));
   mediaUrls.clear();
   rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set();
+  window.dispatchEvent(new Event('sk:vault')); // local caches keyed to the old vault (AI vectors) let go
 }
 
 export function lock() {
@@ -131,10 +132,17 @@ export function createNote(kind: Kind, init: Partial<Note> = {}): Note {
   return note;
 }
 
-export function save(note: Note) {
-  const n = { ...note, updatedAt: Math.max(Date.now(), note.updatedAt + 1) };
+/**
+ * Save an edit. `silent` is for machine-written fields (transcripts, AI analysis):
+ * the row still gets a fresh sync timestamp, but the note's own "edited" time and
+ * so its place in lists stay where they were.
+ */
+export function save(note: Note, opts: { silent?: boolean } = {}) {
+  const prev = rows[note.id]?.updated_at ?? 0;
+  const n = opts.silent ? note : { ...note, updatedAt: Math.max(Date.now(), note.updatedAt + 1) };
+  const rowTime = Math.max(Date.now(), n.updatedAt, prev + 1);
   notes.set(n.id, n);
-  rows[n.id] = { id: n.id, ...seal(state.keys!.notesKey, n.id, n), deleted: 0, updated_at: n.updatedAt };
+  rows[n.id] = { id: n.id, ...seal(state.keys!.notesKey, n.id, n), deleted: 0, updated_at: rowTime };
   dirty.add(n.id);
   publish();
   schedulePersist();
@@ -143,6 +151,41 @@ export function save(note: Note) {
 }
 
 export const getNote = (id: string) => notes.get(id);
+
+/**
+ * Carry machine-written fields (transcripts, AI analysis) from `stored` into an
+ * editor's draft, so typing in an open item never wipes a transcript that
+ * landed meanwhile. Returns `draft` itself when nothing changed.
+ */
+export function mergeMachine(draft: Note, stored: Note | undefined): Note {
+  if (!stored) return draft;
+  let changed = false;
+  const attachments = draft.attachments.map((a) => {
+    const s = stored.attachments.find((x) => x.blobId === a.blobId);
+    if (s?.transcript && s.transcript.at !== a.transcript?.at && (!a.transcript || s.transcript.at > a.transcript.at)) { changed = true; return { ...a, transcript: s.transcript }; }
+    return a;
+  });
+  const ai = stored.ai && (!draft.ai || stored.ai.at > draft.ai.at) ? stored.ai : draft.ai;
+  if (ai !== draft.ai) changed = true;
+  return changed ? { ...draft, attachments, ai } : draft;
+}
+
+/** Apply a machine edit to the newest copy of a note (it may have changed while an AI call ran). */
+export function patchNote(id: string, fn: (n: Note) => Note | null) {
+  const cur = notes.get(id);
+  if (!cur || !state.keys) return;
+  const next = fn(cur);
+  if (!next) return;
+  save(next, { silent: true });
+  flushPersist(); // AI results cost a network round trip: write them to disk now, not 200 ms later
+}
+
+/** Subscribe to store changes outside React (the AI scheduler uses this). */
+export const onStoreChange = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+/** Per-vault local-only values (never synced): the AI vector index lives here. */
+export const localGet = <T,>(name: string) => get<T>(k(name), idb);
+export const localSet = (name: string, v: unknown) => set(k(name), v, idb);
 
 // ---- folders (encrypted rows of kind 'folder', synced like notes) ---------------
 export function createFolder(name: string, parentId?: string): Note {
@@ -200,6 +243,17 @@ export async function mediaUrl(a: Attachment): Promise<string> {
   const url = URL.createObjectURL(new Blob([plain as BlobPart], { type: a.mime }));
   mediaUrls.set(a.blobId, url);
   return url;
+}
+
+/** Decrypted bytes of a recording, for transcription on this device. */
+export async function mediaBytes(a: Attachment): Promise<Uint8Array> {
+  // Straight from the encrypted cache (or R2): fetch() of a blob: URL is blocked by our CSP.
+  let enc: Uint8Array | undefined = await get(k(`blob:${a.blobId}`), idb);
+  if (!enc) {
+    enc = await api.getBlob(state.keys!, a.blobId);
+    await set(k(`blob:${a.blobId}`), enc, idb);
+  }
+  return decryptMedia(state.keys!.mediaKey, a.blobId, enc);
 }
 
 export async function removeMedia(blobId: string) {
@@ -281,6 +335,6 @@ export const getState = () => state;
 export const usage = () => api.usage(state.keys!);
 export async function eraseAccount() {
   await api.deleteAccount(state.keys!);
-  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb);
+  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('vec'), idb);
   lock();
 }

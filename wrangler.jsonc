@@ -24,11 +24,18 @@
   ],
   // Encrypted voice notes and video journals. The Worker never sees plaintext media.
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "seouk26-media" }],
+  // Workers AI: speech-to-text, translation, mood, embeddings, chat. Only used when the
+  // user switches AI on; the Worker passes text/audio through and stores none of it.
+  "ai": { "binding": "AI" },
   "vars": {
     // Per-account cap on encrypted media, in bytes (default 1 GiB).
     "MEDIA_QUOTA_BYTES": "1073741824",
     // Largest single upload. Workers accept request bodies up to 100 MB on the Free and Pro plans.
-    "MAX_BLOB_BYTES": "95000000"
+    "MAX_BLOB_BYTES": "95000000",
+    // Daily AI caps (UTC day). Anyone can make a key pair, so these bound cost and abuse.
+    "AI_DAILY_CALLS_PER_KEY": "800",
+    "AI_DAILY_AUDIO_MIN_PER_KEY": "240",
+    "AI_DAILY_CALLS_TOTAL": "4000"
   },
   "observability": { "enabled": true }
 }

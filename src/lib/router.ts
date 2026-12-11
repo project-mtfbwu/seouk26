@@ -6,6 +6,7 @@ export type Route =
   | { name: 'notes'; filter?: 'all' | 'starred' | 'archive' | 'trash' }
   | { name: 'folder'; id: string }
   | { name: 'tasks' }
+  | { name: 'ask' }
   | { name: 'search'; q?: string }
   | { name: 'settings' }
   | { name: 'tags' }
@@ -21,6 +22,7 @@ export function parse(hash: string): Route {
     case 'notes': return { name: 'notes', filter: (b as 'starred' | 'archive' | 'trash') || 'all' };
     case 'folder': return b ? { name: 'folder', id: b } : { name: 'notes' };
     case 'tasks': return { name: 'tasks' };
+    case 'ask': return { name: 'ask' };
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
     case 'tags': return { name: 'tags' };

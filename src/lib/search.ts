@@ -109,7 +109,7 @@ export function matchNote(n: Note, q: Query, ctx: Ctx = {}): number | null {
   if (q.tags.some((t) => !tags.some((x) => x === t || x.startsWith(t)))) return null;
 
   const title = fold(n.title);
-  const body = fold([n.body, ...n.tasks.map((t) => t.text)].join('\n'));
+  const body = fold([n.body, ...n.tasks.map((t) => t.text), ...n.attachments.map((a) => a.transcript?.text ?? ''), n.ai?.en ?? ''].join('\n'));
   const tagText = tags.join(' ');
   const all = `${title}\n${body}\n${tagText}`;
 

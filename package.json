@@ -16,6 +16,7 @@
     "test:e2e": "node tests/e2e.cjs",
     "test:features": "node tests/features.cjs",
     "test:a11y": "node tests/a11y.cjs",
+    "test:ai": "node tests/ai.cjs",
     "icons": "node scripts/make-icons.cjs",
     "deploy:embedded": "npm run build && node scripts/embed-assets.mjs && wrangler d1 migrations apply seouk26 --remote -c wrangler.embedded.json && wrangler deploy -c wrangler.embedded.json"
   },

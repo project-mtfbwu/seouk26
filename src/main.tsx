@@ -13,7 +13,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 // Test hook for tests/features.cjs: only when this browser profile opted in.
 if (localStorage.getItem('sk:test') === '1') {
-  void Promise.all([import('./lib/store'), import('./lib/search')]).then(([s, q]) => {
-    (window as unknown as { __sk: unknown }).__sk = { createNote: s.createNote, createFolder: s.createFolder, save: s.save, getState: s.getState, syncNow: s.syncNow, search: q.search };
+  void Promise.all([import('./lib/store'), import('./lib/search'), import('./lib/ai'), import('./lib/vec')]).then(([s, q, ai, v]) => {
+    (window as unknown as { __sk: unknown }).__sk = {
+      createNote: s.createNote, createFolder: s.createFolder, save: s.save, getState: s.getState, syncNow: s.syncNow, search: q.search,
+      addMedia: s.addMedia, setAi: ai.setAi, kick: ai.kick, semantic: v.semantic, refreshIndex: v.refreshIndex, indexSize: v.indexSize,
+    };
   });
 }
