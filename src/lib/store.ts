@@ -18,6 +18,8 @@ export type SyncState = 'idle' | 'syncing' | 'offline' | 'error';
 interface State {
   keys: Keys | null;
   notes: Note[];
+  /** folder rows (kind 'folder'), kept apart so no list ever shows them as notes */
+  folders: Note[];
   sync: SyncState;
   syncError?: string;
   pendingUploads: number;
@@ -25,7 +27,7 @@ interface State {
   ready: boolean;
 }
 
-let state: State = { keys: null, notes: [], sync: 'idle', pendingUploads: 0, ready: false };
+let state: State = { keys: null, notes: [], folders: [], sync: 'idle', pendingUploads: 0, ready: false };
 const listeners = new Set<() => void>();
 const emit = (patch: Partial<State>) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 
@@ -40,10 +42,11 @@ let pendingBlobs = new Set<string>();
 let lastSeq = 0;
 const k = (s: string) => `${state.keys!.pubkeyHex.slice(0, 16)}:${s}`;
 
-const publish = () => emit({
-  notes: [...notes.values()].sort((a, b) => b.updatedAt - a.updatedAt),
-  pendingUploads: pendingBlobs.size,
-});
+const isFolder = (n: Note) => (n.kind as string) === 'folder';
+const publish = () => {
+  const all = [...notes.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  emit({ notes: all.filter((n) => !isFolder(n)), folders: all.filter(isFolder), pendingUploads: pendingBlobs.size });
+};
 
 async function persist() {
   await Promise.all([
@@ -84,14 +87,14 @@ function clearSession() {
 
 export function lock() {
   clearSession();
-  emit({ keys: null, notes: [], ready: true, sync: 'idle' });
+  emit({ keys: null, notes: [], folders: [], ready: true, sync: 'idle' });
 }
 
 /** Open a different vault in place (keys stay set until the new ones are derived, so the app never shows an empty state). */
 export async function switchVault(phrase: string) {
   await deriveKeys(phrase); // throws on a bad phrase before anything is cleared
   clearSession();
-  emit({ notes: [], sync: 'idle' });
+  emit({ notes: [], folders: [], sync: 'idle' });
   await unlock(phrase, true);
 }
 
@@ -126,6 +129,20 @@ export function save(note: Note) {
 }
 
 export const getNote = (id: string) => notes.get(id);
+
+// ---- folders (encrypted rows of kind 'folder', synced like notes) ---------------
+export function createFolder(name: string, parentId?: string): Note {
+  return createNote('folder' as Kind, { title: name.trim() || 'New Folder', parentId });
+}
+export const renameFolder = (f: Note, name: string) => save({ ...f, title: name.trim() || f.title });
+/** Delete a folder and the folders below it; every item inside is unfiled, never deleted. */
+export async function deleteFolder(id: string) {
+  const ids = new Set([id]);
+  let grew = true;
+  while (grew) { grew = false; for (const n of notes.values()) if (isFolder(n) && n.parentId && ids.has(n.parentId) && !ids.has(n.id)) { ids.add(n.id); grew = true; } }
+  for (const n of [...notes.values()]) if (!isFolder(n) && n.folderId && ids.has(n.folderId)) save({ ...n, folderId: undefined });
+  for (const f of ids) await destroy(f);
+}
 
 /** Permanent delete: tombstone the row and remove its media everywhere. */
 export async function destroy(id: string) {

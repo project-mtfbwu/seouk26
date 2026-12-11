@@ -1,4 +1,6 @@
 export type Kind = 'note' | 'task' | 'journal';
+/** Row kinds; a folder is stored and synced like a note but never listed as one. */
+export type RowKind = Kind | 'folder';
 
 export interface Attachment {
   blobId: string;
@@ -24,6 +26,8 @@ export interface TaskItem {
 export interface Note {
   id: string;
   kind: Kind;
+  /** folders only: the parent folder */
+  parentId?: string;
   title: string;
   body: string;
   tasks: TaskItem[];

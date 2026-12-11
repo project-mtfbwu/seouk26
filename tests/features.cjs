@@ -241,6 +241,108 @@ async function seed(page) {
     await phone.close();
   }
 
+  if (run(4)) {
+    const state = (id) => page.evaluate((id) => window.__sk.getState().notes.find((n) => n.id === id), id);
+    const folders = () => page.evaluate(() => window.__sk.getState().folders.map((f) => ({ id: f.id, title: f.title, parentId: f.parentId })));
+    // new folder + subfolder
+    await page.goto(URL + '#/notes');
+    page.once('dialog', (d) => d.accept('Work'));
+    await page.getByRole('button', { name: 'New Folder' }).click();
+    await page.waitForTimeout(150);
+    const work = (await folders()).find((f) => f.title === 'Work');
+    await page.locator('.folder-row', { hasText: 'Work' }).click();
+    page.once('dialog', (d) => d.accept('Clients'));
+    await page.getByLabel('Folder options').click();
+    await page.getByRole('menuitem', { name: 'New subfolder' }).click();
+    await page.waitForTimeout(150);
+    const clients = (await folders()).find((f) => f.title === 'Clients');
+    ok(work && clients && clients.parentId === work.id, 'folders: Work and subfolder Clients created');
+    // move a note into Clients via detail menu
+    await page.goto(URL + `#/item/${ids.calmTitle}`);
+    await page.getByLabel('More').click();
+    await page.getByRole('menuitem', { name: 'Move to folder…' }).click();
+    await page.locator('.folder-sheet button', { hasText: 'Clients' }).click();
+    await page.waitForTimeout(200);
+    ok((await state(ids.calmTitle)).folderId === clients.id && await page.locator('.folder-chip', { hasText: 'Work / Clients' }).isVisible(), 'folders: Move to folder files the note, chip shows the path');
+    await page.goto(URL + `#/folder/${work.id}`);
+    await page.waitForTimeout(150);
+    ok(await page.locator('.post', { hasText: 'Calm breathing' }).isVisible() && await page.locator('.folder-row', { hasText: 'Clients' }).isVisible(), 'folders: parent lists subfolder and the note inside it');
+    await shot(page, 'p4-folder');
+    await page.goto(URL + '#/notes');
+    await page.waitForTimeout(150);
+    const counts = await page.$$eval('.folder-row', (r) => r.map((x) => x.querySelector('.folder-name').textContent + ':' + x.querySelector('.tag-count').textContent));
+    ok(counts.includes('Work:1') && counts.includes('Clients:1'), `folders: counts on Notes (${counts})`);
+    // pin
+    await page.goto(URL + `#/item/${ids.long}`);
+    await page.getByLabel('More').click();
+    await page.getByRole('menuitem', { name: 'Pin' }).click();
+    await page.goto(URL + '#/notes');
+    await page.waitForTimeout(150);
+    const firstHead = await page.locator('.feed-list .group-head').nth(1).textContent();
+    const firstPost = await page.locator('.feed-list .post').first().getAttribute('aria-label');
+    ok(firstHead === 'Pinned' && firstPost === 'Long read', 'pin: pinned note first under Pinned');
+    const heads = await page.$$eval('.feed-list .group-head', (h) => h.map((x) => x.textContent));
+    ok(heads.some((h) => /Today|Yesterday|Previous/.test(h)), `groups: date sections (${heads})`);
+    await page.getByLabel(/^Sort:/).click();
+    await page.getByRole('menuitemradio', { name: 'Title' }).click();
+    await page.waitForTimeout(150);
+    const titles = await page.$$eval('.feed-list section:not([aria-label="Pinned"]) .post', (p) => p.map((x) => x.getAttribute('aria-label')));
+    ok(JSON.stringify(titles) === JSON.stringify([...titles].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))), `sort: by title A–Z (${titles})`);
+    await shot(page, 'p4-notes');
+    await page.getByLabel(/^Sort:/).click();
+    await page.getByRole('menuitemradio', { name: 'Date edited' }).click();
+    // archive
+    await page.goto(URL + `#/item/${ids.cafe}`);
+    await page.getByLabel('More').click();
+    await page.getByRole('menuitem', { name: 'Archive' }).click();
+    await page.waitForTimeout(200);
+    await page.goto(URL + '#/notes');
+    await page.waitForTimeout(150);
+    ok(!(await page.locator('.post', { hasText: 'Café list' }).count()), 'archive: gone from Notes');
+    await page.goto(URL + '#/search');
+    await page.getByRole('textbox', { name: 'Search' }).fill('cafe');
+    await page.waitForTimeout(150);
+    ok(!(await page.locator('.feed-list .post').count()), 'archive: gone from Search');
+    await page.getByRole('textbox', { name: 'Search' }).fill('cafe is:archived');
+    await page.waitForTimeout(150);
+    ok((await page.locator('.feed-list .post').count()) === 1, 'archive: is:archived finds it');
+    await page.goto(URL + '#/notes/archive');
+    await page.waitForTimeout(150);
+    ok(await page.locator('.post', { hasText: 'Café list' }).isVisible(), 'archive: listed under Archive');
+    await page.locator('.post', { hasText: 'Café list' }).click();
+    await page.getByRole('button', { name: 'Unarchive' }).click();
+    await page.waitForTimeout(150);
+    ok(!(await state(ids.cafe)).archived, 'archive: Unarchive brings it back');
+    // search in: + palette /
+    await page.goto(URL + '#/search');
+    await page.getByRole('textbox', { name: 'Search' }).fill('in:clients');
+    await page.waitForTimeout(150);
+    let r = await page.$$eval('.feed-list .post', (e) => e.map((x) => x.getAttribute('aria-label')));
+    ok(r.length === 1 && r[0] === 'Calm breathing', 'search: in:clients');
+    await page.getByRole('textbox', { name: 'Search' }).fill('in:work breathing');
+    await page.waitForTimeout(150);
+    ok((await page.locator('.feed-list .post').count()) === 1, 'search: in:work includes subfolders');
+    await page.keyboard.press('Control+k');
+    await page.getByRole('textbox', { name: 'Command menu' }).fill('/cli');
+    await page.waitForTimeout(100);
+    ok(await page.locator('.pal-item', { hasText: 'Work / Clients' }).isVisible(), '⌘K: / lists folders');
+    await page.keyboard.press('Escape');
+    // pinned journal entry on top
+    await page.evaluate((id) => { const n = window.__sk.getState().notes.find((x) => x.id === id); window.__sk.save({ ...n, pinned: true }); }, ids.river);
+    await page.goto(URL + '#/');
+    await page.waitForTimeout(400);
+    ok(await page.locator('.feed-list > .pinned-post .post', { hasText: 'river' }).isVisible(), 'pin: pinned journal entry on top of the Journal');
+    await shot(page, 'p4-journal-pinned');
+    // delete Work keeps the note
+    await page.goto(URL + `#/folder/${work.id}`);
+    page.once('dialog', (d) => d.accept());
+    await page.getByLabel('Folder options').click();
+    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await page.waitForTimeout(300);
+    const after = await state(ids.calmTitle);
+    ok((await folders()).length === 0 && after && !after.folderId && !after.trashed, 'folders: delete removes folders, keeps the note unfiled');
+  }
+
   // PHASES
 
   await browser.close();

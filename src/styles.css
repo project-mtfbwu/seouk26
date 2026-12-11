@@ -413,6 +413,34 @@ button.ios-row:active { background: var(--bg-pressed); }
 
 /* ---------- responsive: X breakpoints ---------- */
 
+
+/* ---------- groups (Apple Notes) ---------- */
+.group-head { padding: 16px 16px 6px; font-size: var(--size-sm); font-weight: 700; color: var(--fg-muted); }
+.group-head.with-action { display: flex; align-items: center; justify-content: space-between; }
+.folders-block { border-bottom: 1px solid var(--border-hairline); padding-bottom: 6px; }
+.folders-empty { margin: 0; padding: 0 16px 10px; color: var(--fg-muted); font-size: var(--size-sm); }
+.folder-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 6px 16px; text-align: left; color: var(--fg-default); }
+@media (hover: hover) { .folder-row:hover { background: var(--bg-hover); } }
+.folder-ico { width: 20px; height: 20px; color: var(--star); flex: none; }
+.folder-name { flex: 1; font-weight: 600; }
+.folder-rows + .group-head, .folder-rows { border-bottom: 0; }
+.folder-chip { text-decoration: none; }
+.folder-chip svg.lucide { color: var(--star); }
+.menu-label { padding: 6px 16px 4px; font-size: var(--size-xs); font-weight: 700; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+.menu-gap { display: inline-block; width: 18px; }
+.pinned-post { border-bottom: 1px solid var(--border-hairline); }
+.pinned-label { display: flex; align-items: center; gap: 6px; padding: 10px 16px 0 68px; font-size: var(--size-sm); font-weight: 700; color: var(--fg-muted); }
+.pinned-label svg.lucide { width: 14px; height: 14px; }
+.rm-pin { width: 14px; height: 14px; margin-right: 4px; vertical-align: -1px; color: var(--fg-muted); }
+.folder-sheet { max-height: 80dvh; overflow: auto; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px 12px; }
+.sheet-head b { font-size: var(--size-lg); }
+.sheet .sheet-head .icon-btn { display: inline-grid; grid-template-columns: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; place-items: center; }
+.folder-sheet > button { display: flex !important; align-items: center; gap: 12px; }
+.folder-sheet > button b { flex: 1; text-align: left; }
+.folder-sheet .pick { width: 18px; height: 18px; color: var(--accent); }
+.s-ico.f0 { background: var(--fg-muted); } .s-ico.f1 { background: var(--star); } .s-ico.f2 { background: var(--accent); }
+
 /* ---------- calendar (Google / Apple Calendar month, Daylio year) ---------- */
 .hdr-me { display: none; margin-right: 4px; border-radius: 50%; }
 .pill-btn.ghost { background: none; color: var(--fg-default); border: 1px solid var(--border-hairline); }

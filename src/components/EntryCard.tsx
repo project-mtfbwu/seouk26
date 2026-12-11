@@ -1,4 +1,4 @@
-import { Lock, MessageSquarePlus, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
+import { Pin, Lock, MessageSquarePlus, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import type { Note } from '../lib/types';
 import { save } from '../lib/store';
 import { ago, noteTitle } from '../lib/format';
@@ -50,6 +50,8 @@ export function EntryCard({ n, onOpen, threadDown, threadUp, compact, query }: {
           <span className="muted">· {ago(n.createdAt)}</span>
           <Lock className="tiny muted" aria-label="Encrypted" />
           {n.mood && <span className="mood">{n.mood}</span>}
+          {n.pinned && <Pin className="tiny muted" aria-label="Pinned" />}
+          {n.archived && <span className="kind">Archived</span>}
         </header>
         {title && <h3 className="post-title"><RichText text={title} query={query} /></h3>}
         {body.trim() && <p className={`post-text ${compact ? 'clamp' : ''}`}><RichText text={body.trim()} query={query} /></p>}

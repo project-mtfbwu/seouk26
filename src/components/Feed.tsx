@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Pin } from 'lucide-react';
 import { addMedia, createNote } from '../lib/store';
 import type { Attachment, Note } from '../lib/types';
 import { dayKey, dayLabel } from '../lib/format';
@@ -17,7 +17,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
   notes: Note[]; filter?: Filter; onRecordVideo: (cb: (a: Attachment) => void) => void; shareText?: string;
 }) {
   const entries = useMemo(() => notes
-    .filter((n) => n.kind === 'journal' && !n.trashed)
+    .filter((n) => n.kind === 'journal' && !n.trashed && !n.archived)
     .filter((n) => filter === 'all'
       || (filter === 'text' && !n.attachments.length)
       || (filter === 'voice' && n.attachments.some((a) => a.kind === 'audio'))
@@ -49,9 +49,15 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
             <p>Write a thought, hold the mic for a voice note, or tap the camera for a video entry. Everything is encrypted before it leaves this device.</p>
           </div>
         )}
-        {entries.map((n, i) => {
+        {filter === 'all' && entries.filter((n) => n.pinned).map((n) => (
+          <div key={'pin' + n.id} className="pinned-post">
+            <div className="pinned-label"><Pin /> Pinned</div>
+            <EntryCard n={n} onOpen={() => go({ name: 'item', id: n.id })} />
+          </div>
+        ))}
+        {(filter === 'all' ? entries.filter((n) => !n.pinned) : entries).map((n, i, list) => {
           const k = dayKey(n.createdAt);
-          const prev = entries[i - 1], next = entries[i + 1];
+          const prev = list[i - 1], next = list[i + 1];
           const newDay = !prev || dayKey(prev.createdAt) !== k;
           return (
             <Fragment key={n.id}>

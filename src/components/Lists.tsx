@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, FileText, History, ListChecks, Plus, Search as SearchIcon, X } from 'lucide-react';
+import { CheckCircle2, FileText, FolderPlus, History, ListChecks, Pin, Plus, Search as SearchIcon, X } from 'lucide-react';
+import { useStore } from '../lib/store';
+import { folderPath } from '../lib/groups';
+import { FolderRows, GroupedList, SortMenu, newFolder, useSort } from './Folders';
 import { clearRecentSearches, recentSearches, rememberSearch, search } from '../lib/search';
 import { tagCounts } from '../lib/tags';
 import type { Note } from '../lib/types';
@@ -9,22 +12,38 @@ import { noteTitle, relLabel } from '../lib/format';
 import { EntryCard } from './EntryCard';
 import { Header } from './Header';
 
-type NotesFilter = 'all' | 'starred' | 'trash';
+type NotesFilter = 'all' | 'starred' | 'archive' | 'trash';
 
+/** Apple Notes: folders on top, then the notes in date sections; Archive and Trash hold every kind. */
 export function NotesView({ notes, filter = 'all' }: { notes: Note[]; filter?: NotesFilter }) {
-  const list = useMemo(() => notes.filter((n) => filter === 'trash' ? n.trashed : !n.trashed && n.kind === 'note' && (filter === 'all' || n.starred))
-    .sort((a, b) => b.updatedAt - a.updatedAt), [notes, filter]);
+  const folders = useStore((s) => s.folders);
+  const [sort, setSort] = useSort();
+  const list = useMemo(() => notes.filter((n) =>
+    filter === 'trash' ? n.trashed
+      : filter === 'archive' ? !n.trashed && n.archived
+        : !n.trashed && !n.archived && n.kind === 'note' && (filter === 'all' || n.starred)), [notes, filter]);
+  const liveFolders = folders.filter((f) => !f.trashed);
   return (
     <section className="view">
       <Header title="Notes" tab={filter} onTab={(f) => go({ name: 'notes', filter: f }, true)}
-        tabs={[{ id: 'all', label: 'All' }, { id: 'starred', label: 'Starred' }, { id: 'trash', label: 'Trash' }]}
-        right={<button className="pill-btn" onClick={() => go({ name: 'item', id: createNote('note').id })}><Plus /> New</button>} />
+        tabs={[{ id: 'all', label: 'All' }, { id: 'starred', label: 'Starred' }, { id: 'archive', label: 'Archive' }, { id: 'trash', label: 'Trash' }]}
+        right={<>
+          <SortMenu value={sort} onChange={setSort} />
+          <button className="pill-btn" onClick={() => go({ name: 'item', id: createNote('note').id })}><Plus /> New</button>
+        </>} />
       <div className="feed-list">
-        {list.map((n) => <EntryCard key={n.id} n={n} compact onOpen={() => go({ name: 'item', id: n.id })} />)}
+        {filter === 'all' && (
+          <div className="folders-block">
+            <div className="group-head with-action"><span>Folders</span><button className="link-btn" onClick={() => newFolder()}><FolderPlus /> New Folder</button></div>
+            <FolderRows folders={liveFolders} notes={notes} />
+            {!liveFolders.length && <p className="folders-empty">Group notes, lists and entries into folders.</p>}
+          </div>
+        )}
+        <GroupedList notes={list} sort={sort} />
         {!list.length && (
           <div className="empty"><FileText />
-            <h2>{filter === 'trash' ? 'Trash is empty' : filter === 'starred' ? 'Nothing starred yet' : 'No notes yet'}</h2>
-            <p>{filter === 'all' ? 'Notes are encrypted on this device before they sync.' : 'Tap the star on any note to keep it here.'}</p>
+            <h2>{filter === 'trash' ? 'Trash is empty' : filter === 'starred' ? 'Nothing starred yet' : filter === 'archive' ? 'Nothing archived' : 'No notes yet'}</h2>
+            <p>{filter === 'all' ? 'Notes are encrypted on this device before they sync.' : filter === 'archive' ? 'Archive keeps things out of your lists without deleting them. Use ⋯ → Archive.' : 'Tap the star on any note to keep it here.'}</p>
             {filter === 'all' && <button className="pill-btn big" onClick={() => go({ name: 'item', id: createNote('note').id })}>Write a note</button>}
           </div>
         )}
@@ -35,7 +54,7 @@ export function NotesView({ notes, filter = 'all' }: { notes: Note[]; filter?: N
 
 /** Apple Reminders' home: list tiles with a count and a progress ring. */
 export function TasksView({ notes }: { notes: Note[] }) {
-  const lists = notes.filter((n) => n.kind === 'task' && !n.trashed).sort((a, b) => b.updatedAt - a.updatedAt);
+  const lists = notes.filter((n) => n.kind === 'task' && !n.trashed && !n.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
   const openCount = lists.reduce((s, n) => s + n.tasks.filter((t) => !t.done).length, 0);
   const doneCount = lists.reduce((s, n) => s + n.tasks.filter((t) => t.done).length, 0);
   return (
@@ -50,7 +69,7 @@ export function TasksView({ notes }: { notes: Note[] }) {
             <button key={n.id} className="rm-tile" onClick={() => go({ name: 'item', id: n.id })}>
               <span className="ring" style={{ ['--p' as string]: p }} aria-hidden>{p === 1 ? <CheckCircle2 /> : <ListChecks />}</span>
               <span className="rm-count">{total - done}</span>
-              <span className="rm-name">{noteTitle(n)}</span>
+              <span className="rm-name">{n.pinned && <Pin className="rm-pin" aria-label="Pinned" />}{noteTitle(n)}</span>
               <span className="rm-sub">{total ? `${done} of ${total} done` : 'Empty'} · {relLabel(n.updatedAt)}</span>
             </button>
           );
@@ -75,7 +94,8 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
   const [chip, setChip] = useState('');
   const [recent, setRecent] = useState(recentSearches);
   const full = `${q} ${chip}`.trim();
-  const results = useMemo(() => search(notes, full), [notes, full]);
+  const folders = useStore((st) => st.folders);
+  const results = useMemo(() => search(notes, full, { folderName: (id) => folderPath(id, folders) || undefined }), [notes, full, folders]);
   const tags = useMemo(() => tagCounts(notes).slice(0, 12), [notes]);
   const typingTag = /(^|\s)#([^\s]*)$/.exec(q);
   const tagSuggest = typingTag ? tagCounts(notes).filter(([t]) => t.startsWith(typingTag[2].toLowerCase())).slice(0, 6) : [];
@@ -115,7 +135,7 @@ export function SearchView({ notes, q: initial = '' }: { notes: Note[]; q?: stri
             <ul className="tips">
               <li><code>calm river</code> every word, any order</li>
               <li><code>"felt calm"</code> exact phrase · <code>-work</code> leave out</li>
-              <li><code>#travel</code> tag · <code>is:voice</code> <code>is:video</code> <code>is:open</code> <code>is:starred</code></li>
+              <li><code>#travel</code> tag · <code>in:work</code> folder · <code>is:voice</code> <code>is:video</code> <code>is:open</code> <code>is:starred</code> <code>is:archived</code></li>
             </ul>
             <p className="muted small">Search happens on this device, over your decrypted notes. Nothing is sent to the server.</p>
           </div>

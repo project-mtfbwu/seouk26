@@ -19,9 +19,9 @@ export function allTags(n: { tags: string[]; body: string; title?: string }): st
 }
 
 /** Every tag in the vault with how many items carry it, most used first. */
-export function tagCounts(notes: { tags: string[]; body: string; title?: string; trashed?: boolean }[]): [string, number][] {
+export function tagCounts(notes: { tags: string[]; body: string; title?: string; trashed?: boolean; archived?: boolean }[]): [string, number][] {
   const m = new Map<string, number>();
-  for (const n of notes) if (!n.trashed) for (const t of allTags(n)) m.set(t, (m.get(t) ?? 0) + 1);
+  for (const n of notes) if (!n.trashed && !n.archived) for (const t of allTags(n)) m.set(t, (m.get(t) ?? 0) + 1);
   return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 

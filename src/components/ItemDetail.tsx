@@ -4,7 +4,11 @@ import { addMedia, destroy, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
 import { MOODS, isYmd, today, withDay, ymd } from '../lib/calendar';
 import { dayTitle, shortDay } from './Calendar';
-import { CalendarDays } from 'lucide-react';
+import { Archive, ArchiveRestore, CalendarDays, Folder, FolderInput, Pin, PinOff } from 'lucide-react';
+import { folderPath } from '../lib/groups';
+import { FolderPicker } from './Folders';
+import { getState } from '../lib/store';
+const currentFolders = () => getState().folders;
 import type { Attachment, Note } from '../lib/types';
 import { newId } from '../lib/types';
 import { dayLabel, timeLabel } from '../lib/format';
@@ -33,6 +37,9 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   const [justDone, setJustDone] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState(false);
   const [tagInput, setTagInput] = useState('');
+  const [picker, setPicker] = useState(false);
+  const folders = useStore((st) => st.folders);
+  const folderName = draft.folderId ? folderPath(draft.folderId, folders) : '';
   const everyNote = useStore((st) => st.notes);
   const stored = draft.tags.map(normTag);
   const textTags = [...new Set([...inlineTags(draft.body), ...inlineTags(draft.title), ...draft.tasks.flatMap((t) => inlineTags(t.text))])].filter((t) => !stored.includes(t));
@@ -65,6 +72,12 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
     }
     update({ tasks: draft.tasks.map((x) => x.id === id ? { ...x, done: !x.done } : x) }, true);
   }
+  function archive() {
+    if (draft.archived) { update({ archived: false }, true); toast('Back in your lists'); return; }
+    update({ archived: true }, true);
+    toast('Archived', { label: 'Undo', run: () => save({ ...latest.current, archived: false }) });
+    back(fallback);
+  }
   function trash() {
     update({ trashed: true }, true);
     toast('Moved to trash', { label: 'Undo', run: () => save({ ...latest.current, trashed: false }) });
@@ -91,7 +104,12 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
                     <button role="menuitem" onClick={() => update({ trashed: false }, true)}><RotateCcw /> Restore</button>
                     <button role="menuitem" className="danger" onClick={async () => { if (confirm('Delete forever? Its voice notes and videos are erased too.')) { back(fallback); await destroy(draft.id); toast('Deleted forever'); } }}><Trash2 /> Delete forever</button>
                   </>
-                ) : <button role="menuitem" className="danger" onClick={trash}><Trash2 /> Move to trash</button>}
+                ) : <>
+                  <button role="menuitem" onClick={() => update({ pinned: !draft.pinned }, true)}>{draft.pinned ? <PinOff /> : <Pin />} {draft.pinned ? 'Unpin' : 'Pin'}</button>
+                  <button role="menuitem" onClick={() => setPicker(true)}><FolderInput /> Move to folder…</button>
+                  <button role="menuitem" onClick={archive}>{draft.archived ? <ArchiveRestore /> : <Archive />} {draft.archived ? 'Unarchive' : 'Archive'}</button>
+                  <button role="menuitem" className="danger" onClick={trash}><Trash2 /> Move to trash</button>
+                </>}
               </div>
             )}
           </div>
@@ -99,11 +117,13 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
 
       <div className="detail-scroll">
         {draft.trashed && <div className="notice">This is in the trash. Restore it from the ⋯ menu.</div>}
+        {draft.archived && !draft.trashed && <div className="notice">Archived · hidden from your lists. <button className="link-btn" onClick={archive}>Unarchive</button></div>}
         <input className="d-title" value={draft.title} aria-label="Title"
           placeholder={draft.kind === 'task' ? 'List name' : draft.kind === 'journal' ? 'Title (optional)' : 'Title'}
           onChange={(e) => update({ title: e.target.value })} />
 
         <div className="d-when">
+          {folderName && <a className="date-chip folder-chip" href={`#/folder/${draft.folderId}`}><Folder /><span>{folderName}</span></a>}
           {draft.kind === 'journal' ? (
             <DateChip label={`${dayTitle(ymd(draft.createdAt))} · ${timeLabel(draft.createdAt)}`} value={ymd(draft.createdAt)} aria="Entry date"
               onChange={(d) => d && update({ createdAt: withDay(draft.createdAt, d) }, true)} />
@@ -176,6 +196,8 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         </div>
       </div>
 
+      {picker && <FolderPicker current={draft.folderId} onClose={() => setPicker(false)}
+        onPick={(id) => { setPicker(false); update({ folderId: id }, true); toast(id ? `Moved to ${folderPath(id, currentFolders())}` : 'Removed from folder'); }} />}
       <div className="detail-composer">
         <Composer placeholder="Hold the mic to add a voice note"
           onVoice={async (take) => attach(await addMedia(take.blob, { kind: 'audio', mime: take.mime, duration: take.duration, peaks: take.peaks }))}

@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 
 export type Route =
   | { name: 'journal'; filter?: 'all' | 'text' | 'voice' | 'video' }
-  | { name: 'notes'; filter?: 'all' | 'starred' | 'trash' }
+  | { name: 'notes'; filter?: 'all' | 'starred' | 'archive' | 'trash' }
+  | { name: 'folder'; id: string }
   | { name: 'tasks' }
   | { name: 'search'; q?: string }
   | { name: 'settings' }
@@ -17,7 +18,8 @@ export function parse(hash: string): Route {
   const [a, b] = path.split('/');
   const q = new URLSearchParams(query);
   switch (a) {
-    case 'notes': return { name: 'notes', filter: (b as 'starred' | 'trash') || 'all' };
+    case 'notes': return { name: 'notes', filter: (b as 'starred' | 'archive' | 'trash') || 'all' };
+    case 'folder': return b ? { name: 'folder', id: b } : { name: 'notes' };
     case 'tasks': return { name: 'tasks' };
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
@@ -35,6 +37,7 @@ export function href(r: Route): string {
     case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
+    case 'folder': return `#/folder/${r.id}`;
     case 'tag': return `#/tag/${encodeURIComponent(r.tag)}`;
     case 'calendar': return `#/calendar${r.view && r.view !== 'month' ? `/${r.view}` : ''}${r.day ? `?d=${r.day}` : ''}`;
     default: return `#/${r.name}`;

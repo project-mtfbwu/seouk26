@@ -94,7 +94,7 @@ function passesIs(n: Note, f: string): boolean {
 }
 
 export interface Ctx {
-  /** folder id → folded folder name, for `in:` (phase 4) */
+  /** folder id → its path ("Work / Clients"), for `in:`; any level matches */
   folderName?: (id: string) => string | undefined;
 }
 
@@ -103,7 +103,7 @@ export function matchNote(n: Note, q: Query, ctx: Ctx = {}): number | null {
   if (q.is.some((f) => !passesIs(n, f))) return null;
   if (q.folder) {
     const name = n.folderId ? ctx.folderName?.(n.folderId) : undefined;
-    if (!name || !fold(name).startsWith(q.folder)) return null;
+    if (!name || !fold(name).split(' / ').some((seg) => seg.startsWith(q.folder!))) return null;
   }
   const tags = allTags(n);
   if (q.tags.some((t) => !tags.some((x) => x === t || x.startsWith(t)))) return null;

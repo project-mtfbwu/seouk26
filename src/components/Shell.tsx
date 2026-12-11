@@ -13,6 +13,7 @@ import { NotesView, SearchView, TasksView } from './Lists';
 import { Settings } from './Settings';
 import { TagView, TagsView } from './Tags';
 import { CalendarView } from './Calendar';
+import { FolderView } from './Folders';
 import { tagCounts } from '../lib/tags';
 import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
@@ -35,6 +36,7 @@ const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly
 export function Shell({ shareText }: { shareText?: string }) {
   const route = useRoute();
   const notes = useStore((s) => s.notes);
+  const folders = useStore((s) => s.folders);
   const sync = useStore((s) => s.sync);
   const pending = useStore((s) => s.pendingUploads);
   const { pref, setPref } = useTheme();
@@ -75,7 +77,7 @@ export function Shell({ shareText }: { shareText?: string }) {
 
   const item = route.name === 'item' ? byId.get(route.id) : undefined;
   useEffect(() => { if (route.name === 'item' && notes.length && !item) go({ name: 'journal' }, true); }, [route, item, notes.length]);
-  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name;
+  const active: Route['name'] = item ? (item.kind === 'note' ? 'notes' : item.kind === 'task' ? 'tasks' : 'journal') : route.name === 'tag' ? 'tags' : route.name === 'folder' ? 'notes' : route.name;
   const activeTab = active === 'tags' ? 'search' : active;
   useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
 
@@ -101,13 +103,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         </button>
       </nav>
 
-      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name}>
+      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name}>
         {route.name === 'journal' && <Feed notes={notes} filter={route.filter} onRecordVideo={recordVideo} shareText={shareText} />}
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
         {route.name === 'tasks' && <TasksView notes={notes} />}
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
+        {route.name === 'folder' && <FolderView notes={notes} id={route.id} />}
         {route.name === 'calendar' && <CalendarView notes={notes} view={route.view} day={route.day} />}
         {route.name === 'tag' && <TagView notes={notes} tag={route.tag} />}
         {item && <ItemDetail key={item.id} note={item} onRecordVideo={recordVideo} />}
@@ -141,14 +144,14 @@ export function Shell({ shareText }: { shareText?: string }) {
         {toasts.map((t) => <div key={t.id} className="toast">{t.text}{t.action && <button onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button>}</div>)}
       </div>
       {video && <VideoRecorder onClose={() => setVideo(null)} onSaved={(a) => { video(a); setVideo(null); }} />}
-      {palette && <Palette notes={notes} commands={commands} onOpen={(id) => go({ name: 'item', id })} onTag={(t) => go({ name: 'tag', tag: t })} onClose={() => setPalette(false)} />}
+      {palette && <Palette notes={notes} folders={folders} commands={commands} onOpen={(id) => go({ name: 'item', id })} onTag={(t) => go({ name: 'tag', tag: t })} onClose={() => setPalette(false)} />}
     </div>
   );
 }
 
 /** X's right column: search pill + cards ("On this day", latest voice note, vault). */
 function Aside({ notes, onPalette, sync, showSearch }: { notes: import('../lib/types').Note[]; onPalette: () => void; sync: React.ReactNode; showSearch: boolean }) {
-  const live = notes.filter((n) => !n.trashed);
+  const live = notes.filter((n) => !n.trashed && !n.archived);
   const today = new Date();
   const onThisDay = live.filter((n) => {
     const d = new Date(n.createdAt);

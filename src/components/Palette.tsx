@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, CornerDownLeft, FileText, Hash, ListChecks, Search } from 'lucide-react';
+import { BookOpen, CornerDownLeft, FileText, Folder, Hash, ListChecks, Search } from 'lucide-react';
 import type { Note } from '../lib/types';
 import { noteTitle, relLabel } from '../lib/format';
-import { search } from '../lib/search';
+import { fold, search } from '../lib/search';
+import { flatTree, folderPath, folderTree } from '../lib/groups';
+import { go } from '../lib/router';
 import { tagCounts } from '../lib/tags';
 
 export interface Command { id: string; label: string; icon: React.ReactNode; keys?: string; run: () => void }
 
 /**
  * Linear/Raycast-style ⌘K: one box for jumping to items and running commands.
- * Prefixes (Linear/VS Code): `>` commands only, `#` tags.
+ * Prefixes (Linear/VS Code): `>` commands only, `#` tags, `/` folders.
  */
-export function Palette({ notes, commands, onOpen, onTag, onClose }: {
-  notes: Note[]; commands: Command[]; onOpen: (id: string) => void; onTag: (tag: string) => void; onClose: () => void;
+export function Palette({ notes, folders, commands, onOpen, onTag, onClose }: {
+  notes: Note[]; folders: Note[]; commands: Command[]; onOpen: (id: string) => void; onTag: (tag: string) => void; onClose: () => void;
 }) {
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
-  const mode = q.startsWith('>') ? 'cmd' : q.startsWith('#') && !q.includes(' ') ? 'tag' : 'all';
+  const mode = q.startsWith('>') ? 'cmd' : q.startsWith('#') && !q.includes(' ') ? 'tag' : q.startsWith('/') ? 'folder' : 'all';
   const items = useMemo(() => {
     const term = (mode === 'cmd' ? q.slice(1) : q).trim().toLowerCase();
     const cmds = commands.filter((c) => term.split(/\s+/).every((w) => c.label.toLowerCase().includes(w)))
@@ -27,7 +29,13 @@ export function Palette({ notes, commands, onOpen, onTag, onClose }: {
       return tagCounts(notes).filter(([x]) => x.startsWith(t)).slice(0, 30)
         .map(([x, c]) => ({ key: '#' + x, icon: <Hash />, label: '#' + x, hint: `${c}`, group: 'Tags', run: () => onTag(x) }));
     }
-    const found = term ? search(notes, q) : notes.filter((n) => !n.trashed && !n.archived).sort((a, b) => b.updatedAt - a.updatedAt);
+    if (mode === 'folder') {
+      const t = fold(q.slice(1).trim());
+      return flatTree(folderTree(folders)).filter(({ folder }) => fold(folderPath(folder.id, folders)).includes(t)).slice(0, 30)
+        .map(({ folder }) => ({ key: folder.id, icon: <Folder />, label: folderPath(folder.id, folders), hint: '', group: 'Folders', run: () => go({ name: 'folder', id: folder.id }) }));
+    }
+    const ctx = { folderName: (id: string) => folderPath(id, folders) || undefined };
+    const found = term ? search(notes, q, ctx) : notes.filter((n) => !n.trashed && !n.archived).sort((a, b) => b.updatedAt - a.updatedAt);
     return [
       ...(term ? cmds.slice(0, 4) : cmds),
       ...found.slice(0, 30).map((n) => ({
@@ -35,14 +43,14 @@ export function Palette({ notes, commands, onOpen, onTag, onClose }: {
         label: noteTitle(n), hint: relLabel(n.updatedAt), group: term ? 'Items' : 'Recent', run: () => onOpen(n.id),
       })),
     ];
-  }, [q, mode, notes, commands, onOpen, onTag]);
+  }, [q, mode, notes, folders, commands, onOpen, onTag]);
   useEffect(() => setI(0), [q]);
   let lastGroup = '';
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="palette" role="dialog" aria-label="Command menu" onMouseDown={(e) => e.stopPropagation()}>
         <label className="pal-input"><Search />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jump to anything · > commands · # tags" aria-label="Command menu"
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Jump to anything · > commands · # tags · / folders" aria-label="Command menu"
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
               else if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(items.length - 1, x + 1)); }
