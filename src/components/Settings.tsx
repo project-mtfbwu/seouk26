@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Cloud, Download, Eye, KeyRound, Lock, Moon, RefreshCw, Share, Trash2 } from 'lucide-react';
-import { currentPhrase, eraseAccount, lock, syncNow, usage, useStore } from '../lib/store';
+import { ChevronRight, Cloud, Download, Eye, KeyRound, LogIn, Moon, RefreshCw, Share, Trash2 } from 'lucide-react';
+import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
+import { isValidPhrase } from '../crypto/keys';
+
+async function openVault() {
+  const p = prompt('Recovery phrase (12 or 24 words)')?.trim().toLowerCase().split(/\s+/).join(' ');
+  if (!p) return;
+  if (!isValidPhrase(p)) return alert('That phrase is not valid.');
+  if (!confirm('Switch to that vault? Note down this device\'s current phrase first if you want to come back to it.')) return;
+  await switchVault(p);
+  location.hash = '#/journal';
+}
 import { THEME_LABEL, type ThemePref } from '../lib/theme';
 import { bytes } from '../lib/format';
 import { install, isIOS, isStandalone, useCanInstall } from '../lib/ui';
@@ -40,12 +50,12 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
-        <Group title="Security" foot="Your recovery phrase is your account. Anyone who has it can read everything; nobody can reset it for you.">
+        <Group title="Security" foot="A vault was created for this device automatically. Its recovery phrase is the only way to open it elsewhere or after clearing browser data.">
           <Row icon={<KeyRound />} tone="orange" label="Account ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
             ? <div className="ios-phrase">{currentPhrase().split(' ').map((w, i) => <span key={i}><i>{i + 1}</i>{w}</span>)}</div>
             : <Row icon={<Eye />} tone="orange" label="Show recovery phrase" onClick={() => confirm('Make sure nobody can see your screen.') && setReveal(true)} chevron />}
-          <Row icon={<Lock />} tone="gray" label="Lock now" detail="Forget the phrase on this device" onClick={lock} chevron />
+          <Row icon={<LogIn />} tone="gray" label="Open another vault" detail="Paste a recovery phrase from another device" onClick={() => void openVault()} chevron />
         </Group>
         <Group>
           <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"

@@ -74,13 +74,25 @@ export async function resume() {
   else emit({ ready: true });
 }
 
-export function lock() {
+function clearSession() {
   sessionStorage.removeItem(PHRASE_KEY);
   localStorage.removeItem(PHRASE_KEY);
   mediaUrls.forEach((u) => URL.revokeObjectURL(u));
   mediaUrls.clear();
   rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set();
+}
+
+export function lock() {
+  clearSession();
   emit({ keys: null, notes: [], ready: true, sync: 'idle' });
+}
+
+/** Open a different vault in place (keys stay set until the new ones are derived, so the app never shows an empty state). */
+export async function switchVault(phrase: string) {
+  await deriveKeys(phrase); // throws on a bad phrase before anything is cleared
+  clearSession();
+  emit({ notes: [], sync: 'idle' });
+  await unlock(phrase, true);
 }
 
 export const currentPhrase = () => sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY) ?? '';

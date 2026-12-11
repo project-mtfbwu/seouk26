@@ -38,7 +38,7 @@ Each feature copies the interaction design of the app that does it best. See [do
 - **Video journals (Instagram/Snapchat camera).** Progress-ring shutter, flip camera, looping review, Retake / Save. Capped at 5 minutes.
 - **Tasks (Apple Reminders)** and **Notes (Apple Notes)**, with stars, tags, trash with Undo, and delete forever (which erases the media too).
 - **Search (X Explore)** runs locally over decrypted data. **⌘K palette** (Linear/Raycast).
-- **Onboarding (wallet apps).** The phrase stays blurred until you reveal it, then you confirm three words.
+- **No sign-up (for now).** The first visit creates a vault on the device and opens straight into the journal. The recovery phrase is in Settings → Security; "Open another vault" there takes a phrase from another device. A proper login screen is planned.
 - **PWA.** Installable, with an offline app shell (service worker), offline editing synced later, home-screen shortcuts, a Web Share Target (share text into the journal), and iOS home-screen support.
 
 ## What Cloudflare stores
@@ -73,7 +73,7 @@ phrase (BIP-39)
 
 This code has **not been independently audited**. These trade-offs are worth knowing:
 
-1. **"Stay unlocked on this device"** keeps the phrase in `localStorage`, readable by anyone with access to that browser profile. By default it is kept only in `sessionStorage` and is gone when the tab closes. PrivacyNotes seals it under a PIN; that is a sensible next step here.
+1. **The phrase is kept in `localStorage`**, readable by anyone with access to that browser profile, and there is no lock screen. Clearing site data without noting the phrase loses the vault. PrivacyNotes seals it under a PIN; the planned login should do the same.
 2. **The server sees metadata:** how many items you have, their sizes, when they change, your IP, and your public key.
 3. **Conflict resolution is last-writer-wins per item.** Editing the same note on two offline devices keeps the later save.
 4. **Replay window.** A captured request can be replayed for up to 5 minutes. Writes are idempotent or last-writer-wins, so the effect is limited, but this is not a nonce-based scheme.
@@ -124,7 +124,7 @@ public/            manifest.webmanifest, icons, _headers (CSP), theme boot
 scripts/           build-tokens.mjs (tokens.json → CSS), build-sw.mjs (service worker), make-icons.cjs
 src/crypto/        keys.ts (phrase → keys), seal.ts (notes), media.ts (chunked media)
 src/lib/           store.ts (offline-first sync), api.ts (signed fetch), recorder.ts, router.ts, ui.ts (toasts, PWA install)
-src/components/    Shell, Feed, EntryCard, Composer, VoiceNote, VideoRecorder, VideoMedia, ItemDetail, Lists, Settings, Onboarding, Palette
+src/components/    Shell, Feed, EntryCard, Composer, VoiceNote, VideoRecorder, VideoMedia, ItemDetail, Lists, Settings, Palette
 src/design/        tokens.json → tokens.css
 docs/DESIGN.md     which app each feature follows, and the token mapping
 tests/             unit tests (vitest) and the end-to-end browser test

@@ -17,7 +17,6 @@ seouk26 borrows **interaction patterns** (layout, gestures, motion) from the app
 | Search | **X Explore** | Pill search in the header, "Your tags" list like trends, compact result cards with highlights. Runs locally on decrypted data | `Lists.tsx` |
 | Create menu | **Threads** "+" sheet | Bottom sheet with a grabber on phones, centred card on desktop | `Shell.tsx` |
 | Quick open | **Linear / Raycast** ⌘K | One box for items and commands, grouped, keyboard first | `Palette.tsx` |
-| Recovery phrase | **Phantom / Coinbase Wallet** | Blurred until "Tap to reveal" · numbered 3×4 grid · confirm three random words (green right / red shake) | `Onboarding.tsx` |
 | Settings | **iOS Settings** | Grouped inset cards, coloured icon tiles, inset separators, footers, iOS switch and segmented control | `Settings.tsx` |
 | Toasts | **X** | Accent pill at the bottom, optional Undo | `lib/ui.ts` |
 

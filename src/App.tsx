@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { resume, useStore } from './lib/store';
+import { newPhrase } from './crypto/keys';
+import { resume, unlock, useStore } from './lib/store';
 import { useTheme } from './lib/theme';
-import { Onboarding } from './components/Onboarding';
 import { Shell } from './components/Shell';
 
 /** Text shared into the installed PWA (Web Share Target) arrives as ?text=… and pre-fills the composer. */
@@ -18,6 +18,9 @@ export function App() {
   const [shared] = useState(takeShared);
   useTheme();
   useEffect(() => { void resume(); }, []);
-  if (!ready) return <div className="boot" aria-busy="true" />;
-  return unlocked ? <Shell shareText={shared} /> : <Onboarding />;
+  // No sign-up screen for now (real login comes later): first visit silently creates
+  // a vault on this device. The phrase stays viewable in Settings → Security.
+  useEffect(() => { if (ready && !unlocked) void unlock(newPhrase(12), true); }, [ready, unlocked]);
+  if (!ready || !unlocked) return <div className="boot" aria-busy="true" />;
+  return <Shell shareText={shared} />;
 }

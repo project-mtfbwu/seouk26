@@ -9,10 +9,13 @@ const log = (...a) => console.log('✓', ...a);
 const shot = (p, name) => p.screenshot({ path: `${OUT}/${name}.png` });
 
 async function restore(page, phrase) {
-  await page.goto(URL);
-  await page.getByText('I already have a recovery phrase').click();
-  await page.getByLabel('Recovery phrase').fill(phrase);
-  await page.getByRole('button', { name: 'Open vault' }).click();
+  await page.goto(URL + '#/settings');
+  await page.locator('.ios-row', { hasText: 'Open another vault' }).waitFor();
+  const onDialog = (d) => (d.type() === 'prompt' ? d.accept(phrase) : d.accept());
+  page.on('dialog', onDialog);
+  await page.locator('.ios-row', { hasText: 'Open another vault' }).click();
+  await page.locator('.feed').waitFor();
+  page.off('dialog', onDialog);
 }
 
 (async () => {
@@ -23,24 +26,13 @@ async function restore(page, phrase) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
-  // --- wallet-style onboarding: blur, reveal, quiz ---
+  // --- no sign-up: first visit opens straight into a fresh vault ---
   await page.goto(URL);
-  await shot(page, '01-welcome');
-  await page.getByText('Create a new vault').click();
-  await shot(page, '02-phrase-blurred');
-  await page.getByText('Tap to reveal your phrase').click();
-  const words = await page.$$eval('.phrase li', (lis) => lis.map((li) => li.lastChild.textContent));
-  if (words.length !== 12) throw new Error('phrase not shown');
-  const phrase = words.join(' ');
-  await page.getByRole('button', { name: 'I saved it' }).click();
-  for (const q of await page.locator('.quiz').all()) {
-    const n = Number((await q.locator('span').first().textContent()).replace(/\D/g, ''));
-    await q.getByRole('button', { name: words[n - 1], exact: true }).first().click();
-  }
-  await shot(page, '03-quiz');
-  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.locator('.feed').waitFor();
-  log('vault created via reveal + 3-word quiz');
+  await shot(page, '01-first-open');
+  const phrase = await page.evaluate(() => localStorage.getItem('sk:phrase'));
+  if (!phrase || phrase.split(' ').length !== 12) throw new Error('no vault auto-created');
+  log('first visit: vault auto-created, no onboarding screens');
 
   // --- journal text entry ---
   await page.getByLabel('New entry').fill('Walked along the river this morning. Felt calm. 🌊');
