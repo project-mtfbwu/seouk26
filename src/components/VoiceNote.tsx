@@ -60,13 +60,31 @@ export function VoiceNote({ a }: { a: Attachment }) {
     } else el.pause();
   }
 
-  async function seek(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.type === 'pointermove' && !(e.buttons & 1)) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  async function seekAt(x: number, box: HTMLElement) {
+    const r = box.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (x - r.left) / r.width));
     const el = await ensure(); if (!el) return;
     el.currentTime = frac * a.duration; setT(el.currentTime);
   }
+  // Touch: a swipe that starts on the waveform still scrolls the page (touch-action: pan-y).
+  // It seeks on a tap, or once the finger clearly moves sideways (WhatsApp). Mouse seeks at once.
+  const drag = useRef<{ x: number; y: number; on: boolean } | null>(null);
+  const wave = {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse') { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, on: true }; void seekAt(e.clientX, e.currentTarget); }
+      else drag.current = { x: e.clientX, y: e.clientY, on: false };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      const d = drag.current; if (!d) return;
+      if (!d.on && Math.abs(e.clientX - d.x) > 8 && Math.abs(e.clientX - d.x) > Math.abs(e.clientY - d.y) * 1.5) { d.on = true; e.currentTarget.setPointerCapture(e.pointerId); }
+      if (d.on) void seekAt(e.clientX, e.currentTarget);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      const d = drag.current; drag.current = null;
+      if (d && !d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) void seekAt(e.clientX, e.currentTarget); // a tap
+    },
+    onPointerCancel: () => { drag.current = null; }, // the browser took the gesture for scrolling
+  };
 
   const cycle = () => {
     const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
@@ -89,7 +107,7 @@ export function VoiceNote({ a }: { a: Attachment }) {
       </button>
       <div className="vn-body">
         <div className="vn-wave" role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(a.duration)} aria-valuenow={Math.round(t)}
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); void seek(e); }} onPointerMove={seek}
+          {...wave}
           onKeyDown={async (e) => { const el = await ensure(); if (!el) return; if (e.key === 'ArrowRight') el.currentTime = Math.min(a.duration, el.currentTime + 5); if (e.key === 'ArrowLeft') el.currentTime = Math.max(0, el.currentTime - 5); setT(el.currentTime); }}>
           {peaks.map((v, i) => <span key={i} className={i / peaks.length < p ? 'on' : ''} style={{ height: `${Math.round(v * 100)}%` }} />)}
           <b className="vn-dot" style={{ left: `${p * 100}%` }} />

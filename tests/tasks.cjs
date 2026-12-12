@@ -165,7 +165,7 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
   // ---- morning review (Ask → Overview): daily push that never says what is in the review ----
   await p.evaluate(() => { location.hash = '#/ask'; });
   await p.getByLabel('Remind me each morning').check();
-  await p.getByLabel('At').fill('07:15');
+  await p.getByLabel('At', { exact: true }).fill('07:15');
   await p.waitForTimeout(300);
   await p.evaluate(() => window.__sk.habits.syncSchedule(true));
   const mrid = await p.evaluate(() => window.__sk.habits.reminderId('morning-review'));

@@ -26,7 +26,10 @@ export function useLongPress(onLong: (x: number, y: number) => void, ms = 450) {
         onLong(start.current.x, start.current.y);
         start.current = null;
       }, ms);
-      window.setTimeout(() => { if (start.current) target.classList.add('pressing'); }, 120);
+      window.setTimeout(() => { if (start.current) target.classList.add('pressing'); }, 220);
+      const onScroll = () => { clear(); window.removeEventListener('scroll', onScroll, true); };
+      window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+      window.setTimeout(() => window.removeEventListener('scroll', onScroll, true), ms + 50);
     },
     onPointerMove: (e: React.PointerEvent) => {
       if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) clear();

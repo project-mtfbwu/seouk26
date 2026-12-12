@@ -189,7 +189,7 @@ mark { background: var(--bg-selection); color: inherit; border-radius: 2px; }
 .vn-play { width: 36px; height: 36px; display: grid; place-items: center; color: var(--fg-muted); flex: none; }
 .vn-play svg.lucide { width: 22px; height: 22px; }
 .vn-body { flex: 1; min-width: 0; padding-top: 8px; }
-.vn-wave { position: relative; display: flex; align-items: center; gap: 2px; height: 28px; cursor: pointer; touch-action: none; }
+.vn-wave { position: relative; display: flex; align-items: center; gap: 2px; height: 28px; cursor: pointer; touch-action: pan-y; }
 .vn-wave span { flex: 1; min-width: 2px; max-width: 3px; border-radius: 2px; background: var(--voice-bar); transition: background var(--motion-fast); }
 .vn-wave span.on { background: var(--voice-bar-played); }
 .vn-dot { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--voice-unplayed); transition: background var(--motion-base); box-shadow: 0 0 0 2px var(--bg-surface); }
@@ -1241,6 +1241,9 @@ button.he-row:hover { background: var(--bg-hover); }
 
 /* ---------- Hold a post (Messenger): reactions pill + action list ---------- */
 .post { -webkit-touch-callout: none; }
+/* phones: holding a post opens our menu, so the phone's own text selection must not start
+   (Threads / WhatsApp do the same); "Copy text" is in the hold menu, and the entry page allows selection */
+@media (hover: none) { .post, .post * { user-select: none; -webkit-user-select: none; } }
 .post.pressing { transform: scale(.985); transition: transform .3s var(--motion-ease, ease); user-select: none; -webkit-user-select: none; }
 .post.held { background: var(--bg-hover); }
 .post-media video, .post-media img { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
