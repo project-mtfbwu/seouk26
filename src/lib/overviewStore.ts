@@ -13,10 +13,10 @@ import { getState, save, useStore } from './store';
 import { aiSettings } from './ai';
 import { today as todayYmd, parseYmd } from './calendar';
 import { factsText } from './insights';
-import { pickEntries, type Snippet } from './ask';
+import { storyEntries, type Snippet } from './ask';
 import { habitFacts } from './habits';
 import { habitData } from './habitStore';
-import { AUTO_CAP, checkCites, fingerprint, needsRefresh, parseOverview, periodRange, type Digest, type Period } from './overview';
+import { AUTO_CAP, DIGEST_V, checkParagraph, fingerprint, needsRefresh, parseStory, periodRange, type Digest, type Period } from './overview';
 import type { Note } from './types';
 
 /** Same id on every device for the same name, unreadable to the server. */
@@ -55,7 +55,7 @@ function inputs(p: Period) {
   const st = getState();
   const { habits, marksOf } = habitData();
   const hLines = habits.length ? habitFacts(habits, marksOf, range.from, range.to, now) : [];
-  const entries = pickEntries(st.notes, '', range, [], 8);
+  const entries = storyEntries(st.notes, range, 16);
   const fp = fingerprint(st.notes, st.hlogs.map((l) => (l as unknown as { updatedAt: number }).updatedAt ?? 0), range, now);
   return { now, range, facts: [factsText(st.notes, range, now), ...hLines].join('\n'), entries, hasData: entries.length > 0 || hLines.length > 0, fp };
 }
@@ -90,12 +90,15 @@ export async function runOverview(p: Period, manual = false): Promise<void> {
       entries: x.entries.map(({ n, date, text }) => ({ n, date, text })),
     });
     if (!res.text) throw new Error(res.error || 'no reply');
-    const o = parseOverview(res.text);
-    if (!o.headline && !o.bullets.length) throw new Error('reply unreadable');
-    const bullets = o.bullets.map((b) => checkCites(b, x.entries)).filter(Boolean);
-    const used = new Set(bullets.flatMap((b) => [...b.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1].split(/,\s*/).map(Number))));
+    const o = parseStory(res.text);
+    if (!o.paras.length) throw new Error('reply unreadable');
+    const paras = o.paras.map((t) => checkParagraph(t, x.entries)).filter(Boolean);
+    // on a thin day the model pads a "thread" anyway: only keep it when there are 3+ entries to connect
+    const thread = x.entries.length >= 3 ? o.thread.replace(/\s*\[[\d,\s]+\]/g, '') : '';
+    const used = new Set(paras.flatMap((b) => [...b.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1].split(/,\s*/).map(Number))));
     const digest: Digest = {
-      period: p, from: x.range.from, to: x.range.to, fp: x.fp, at: Date.now(), headline: o.headline, bullets, next: o.next,
+      period: p, from: x.range.from, to: x.range.to, fp: x.fp, at: Date.now(), headline: o.title, bullets: [], next: o.next,
+      v: DIGEST_V, paras, thread,
       sources: x.entries.filter((e: Snippet) => used.has(e.n)).map(({ n, id, date }) => ({ n, id, date })),
     };
     const id = extraId(`digest|${p}`);

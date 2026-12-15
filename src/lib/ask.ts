@@ -91,6 +91,35 @@ export function pickEntries(notes: Note[], q: string, range: Range | null, seman
     .map((n, i) => ({ n: i + 1, id: n.id, date: dateLabel(n), text: snippetText(n) }));
 }
 
+/**
+ * Entries for the narrator: the whole period in time order. When there are more than `max`,
+ * every day keeps its fullest entries first, so the story spans the period, not just its end.
+ */
+export function storyEntries(notes: Note[], range: Range, max = 16): Snippet[] {
+  const pool = notes.filter((n) => !n.trashed && (n.kind as string) !== 'folder' && (itemText(n) || n.tasks.length))
+    .filter((n) => { const d = dayOf(n); return d >= range.from && d <= range.to; });
+  let chosen = pool;
+  if (pool.length > max) {
+    const byDay = new Map<string, Note[]>();
+    for (const n of pool) { const d = dayOf(n); byDay.set(d, [...(byDay.get(d) ?? []), n]); }
+    const queues = [...byDay.values()].map((q) => [...q].sort((a, b) => itemText(b).length - itemText(a).length));
+    chosen = [];
+    for (let round = 0; chosen.length < max; round++) {
+      let added = false;
+      for (const q of queues) if (q[round] && chosen.length < max) { chosen.push(q[round]); added = true; }
+      if (!added) break;
+    }
+  }
+  const label = (n: Note) => {
+    const d = new Date(n.createdAt);
+    const day = parseYmd(dayOf(n)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const kind = n.kind === 'journal' ? (n.attachments[0]?.kind === 'audio' ? 'voice note' : n.attachments[0]?.kind === 'video' ? 'video log' : 'journal') : n.kind === 'task' ? 'to-do list' : 'note';
+    return `${day}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${kind}`;
+  };
+  return [...chosen].sort((a, b) => a.createdAt - b.createdAt)
+    .map((n, i) => ({ n: i + 1, id: n.id, date: label(n), text: snippetText(n, 700).replace(/^\([^)]*\)\s*/, '') }));
+}
+
 const STOP = new Set(['what', 'when', 'where', 'which', 'with', 'about', 'have', 'this', 'that', 'week', 'today', 'yesterday', 'month', 'were', 'does', 'show', 'tell', 'much', 'many', 'from', 'into', 'your', 'mine', 'there', 'their', 'been', 'kind', 'like', 'more', 'most', 'some', 'than', 'then', 'they', 'very', 'will', 'would', 'should', 'could', 'regular', 'mood', 'feel', 'feeling', 'plan', 'planned', 'summary', 'happened']);
 
 export const SUGGESTIONS = [

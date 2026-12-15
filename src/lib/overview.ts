@@ -36,13 +36,16 @@ export interface Digest {
   period: Period; from: string; to: string; fp: string; at: number;
   headline: string; bullets: string[]; next: string;
   sources: Pick<Snippet, 'n' | 'id' | 'date'>[];
+  /** v2: the narrator. The story in paragraphs, and one line on what connects the period. */
+  v?: number; paras?: string[]; thread?: string;
 }
+export const DIGEST_V = 2;
 
 export const STALE_MS = 30 * 60 * 1000;
 export const AUTO_CAP = 12;
 /** Refresh automatically when there is none for this period, or the data changed and the last one is at least 30 min old. */
 export function needsRefresh(d: Digest | undefined, fp: string, range: Range, now: number): boolean {
-  if (!d || d.from !== range.from) return true;
+  if (!d || d.from !== range.from || (d.v ?? 1) < DIGEST_V) return true;
   return d.fp !== fp && now - d.at >= STALE_MS;
 }
 
@@ -62,6 +65,40 @@ export function parseOverview(text: string): { headline: string; bullets: string
   }
   const strip = (s: string) => s.replace(/\*\*/g, '').trim();
   return { headline: strip(headline), bullets: bullets.map(strip).slice(0, 5), next: strip(next) };
+}
+
+/** Read the narrator's reply: "TITLE: … / STORY: paragraphs / THREAD: … / NEXT: …". */
+export function parseStory(text: string): { title: string; paras: string[]; thread: string; next: string } {
+  const clean = (s: string) => s.replace(/\*\*/g, '').replace(/^#+\s*/, '').trim();
+  let title = '', thread = '', next = '';
+  const paras: string[] = [];
+  let cur: string[] = [];
+  const flush = () => { if (cur.length) { paras.push(clean(cur.join(' '))); cur = []; } };
+  for (const raw of text.replace(/\r/g, '').split('\n')) {
+    const l = raw.trim();
+    const tag = /^\**(title|story|thread|next|headline)\**\s*:\s*(.*)$/i.exec(l);
+    if (tag) {
+      flush();
+      const [, k, v] = tag;
+      const key = k.toLowerCase();
+      if (key === 'title' || key === 'headline') title = clean(v);
+      else if (key === 'thread') thread = clean(v);
+      else if (key === 'next') next = clean(v);
+      else if (v) cur.push(v);
+      continue;
+    }
+    if (!l) { flush(); continue; }
+    if (!title && !paras.length && !cur.length && l.length < 70 && !/[.!?]$/.test(l)) { title = clean(l); continue; }
+    cur.push(l.replace(/^[-*•]\s+/, ''));
+  }
+  flush();
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  return { title: cap(title.replace(/[.]$/, '')), paras: paras.filter(Boolean).slice(0, 4), thread, next };
+}
+
+/** checkCites for a paragraph: each sentence keeps a citation only if it shares a word with that entry. */
+export function checkParagraph(p: string, entries: { n: number; text: string }[]): string {
+  return (p.match(/[^.!?]+[.!?]+(?:\s*\[[\d,\s]+\])?["”’)]*\s*|[^.!?]+$/g) ?? [p]).map((s) => checkCites(s.trim(), entries)).filter(Boolean).join(' ');
 }
 
 const STOP = new Set(['about', 'after', 'again', 'also', 'been', 'before', 'being', 'could', 'days', 'does', 'done', 'each', 'feel', 'felt', 'from', 'have', 'into', 'just', 'like', 'more', 'most', 'much', 'only', 'over', 'same', 'some', 'still', 'than', 'that', 'their', 'them', 'then', 'there', 'they', 'this', 'today', 'very', 'want', 'week', 'were', 'what', 'when', 'which', 'while', 'will', 'with', 'would', 'your', 'yours', 'you’re', "you're"]);

@@ -57,7 +57,7 @@ function Summary({ period, rangeText }: { period: Period; rangeText: string }) {
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(t); }, []);
   if (!ai.enabled) {
     return (
-      <a className="ai-cta" href="#/settings"><Sparkles /><span><b>Turn on AI for a written summary</b><small>The numbers below work without it. Off by default.</small></span></a>
+      <a className="ai-cta" href="#/settings"><Sparkles /><span><b>Turn on AI for the story of your day</b><small>The numbers below work without it. Off by default.</small></span></a>
     );
   }
   const label = PERIODS.find((p) => p.id === period)!.label;
@@ -69,7 +69,7 @@ function Summary({ period, rangeText }: { period: Period; rangeText: string }) {
           {st.busy ? <Loader2 className="spin" /> : <RefreshCw />}
         </button>
       </div>
-      {d ? <DigestBody d={d} /> : st.busy ? <SkeletonLines /> : <p className="ins-empty">Nothing written {period === 'today' ? 'today' : `this ${period}`} yet. Write or record something and the summary will appear here.</p>}
+      {d ? <DigestBody d={d} /> : st.busy ? <SkeletonLines /> : <p className="ins-empty">Nothing written {period === 'today' ? 'today' : `this ${period}`} yet. Write or record something and your story will appear here.</p>}
       <p className="ov-meta" aria-live="polite">
         {st.busy ? 'Updating…' : st.error ? <span className="danger">Couldn't update: {st.error}</span> : d ? `Updated ${relLabel(d.at)}${d.sources.length ? ` · from ${d.sources.length} entr${d.sources.length === 1 ? 'y' : 'ies'}` : ''} · AI can be wrong` : ''}
       </p>
@@ -82,8 +82,18 @@ function DigestBody({ d }: { d: Digest }) {
   const byN = new Map(d.sources.map((s) => [s.n, s]));
   return (
     <>
-      {d.headline && <p className="ov-head">{d.headline}</p>}
-      {d.bullets.length > 0 && <ul className="ov-bullets">{d.bullets.map((b, i) => <li key={i}>{withCites(b, byN)}</li>)}</ul>}
+      {d.paras?.length ? (
+        <>
+          {d.headline && <h3 className="ov-title">{d.headline}</h3>}
+          <div className="ov-story">{d.paras.map((t, i) => <p key={i}>{withCites(t, byN)}</p>)}</div>
+          {d.thread && <p className="ov-thread"><b>The thread</b> {d.thread}</p>}
+        </>
+      ) : (
+        <>
+          {d.headline && <p className="ov-head">{d.headline}</p>}
+          {d.bullets.length > 0 && <ul className="ov-bullets">{d.bullets.map((b, i) => <li key={i}>{withCites(b, byN)}</li>)}</ul>}
+        </>
+      )}
       {d.next && <p className="ov-next"><b>Next</b> {d.next}</p>}
       {d.sources.length > 0 && (
         <div className="sources" aria-label="Sources">

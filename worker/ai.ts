@@ -82,18 +82,30 @@ Reply with JSON only, exactly these keys:
  "mood": the writer's overall feeling as an integer 1-5 (1 very low, 2 low, 3 neutral or mixed, 4 good, 5 very good), or null if no feeling is expressed}
 Translate meaning, not word by word. Keep names. Do not add anything.`;
 
-const OVERVIEW_SYSTEM = (period: string, today: string) => `You write a short overview of the user's own private journal, for them, covering ${period}. Today is ${today}.
-Rules:
-- Use ONLY the FACTS and ENTRIES given. Never state a number that is not in FACTS.
-- Describe; do not judge or praise (no "productive", "great", "amazing"). No therapy talk.
-- Write 3 to 5 bullets that cover what is in FACTS: what you did, mood, each habit, tasks due or overdue. Skip a topic that FACTS do not mention.
-- Only if FACTS show at most one entry and no mood, say it is early days, in the headline, and write 1 to 3 bullets.
-- A bullet that comes from an entry ends with that entry's number, like [2]. FACTS are not entries: never cite a number for them.
-- Second person, plain English, short sentences. Entries may mix English with Hindi, Tamil or Bengali; write in English.
+/** Ask → Overview: a personal narrator that retells the period from the entries (not a checklist of stats). */
+const OVERVIEW_SYSTEM = (period: string, today: string, words: number) => `You are the user's personal narrator. From their own private journal, you tell them the story of ${period}, the way a perceptive friend who read every entry would retell it. Today is ${today}.
+
+How to write:
+- Cover the whole of ${period}, from the first entry to the last: every entry should show up in the story unless it is trivial. Don't stop halfway.
+- Tell it as a story in second person ("you"), in time order: what you did, where you went, who you were with, what you were thinking about, and how it felt. Weave entries together; show how one thing led to another.
+- Notice what connects entries: a theme that keeps coming back, a worry that eased, a plan you followed through on, a shift in mood from start to end.
+- Use the person's own details and words (a short quote in "quotes" is welcome). Voice notes and video logs are things they said out loud; treat them as their words.
+- Do NOT list statistics, counts or checklists. Do not go through categories (entries, voice notes, tasks, habits) one by one. Use a number only if it matters to the story, and only if it appears in FACTS.
+- Never invent events, people, places or feelings. If the entries don't say how something felt, don't guess.
+- No praise clichés ("great job", "productive", "amazing", "proud"), no therapy talk, no advice inside the story.
+- Entries may mix English with Hindi, Tamil or Bengali (in Latin letters); write in English, and keep a mixed-language phrase only when quoting.
+- After a sentence that uses an entry, put that entry's number in brackets, like [3]. FACTS are not entries: never cite them.
+- If there is very little (one or two short entries), write one or two honest sentences, don't stretch it, and leave out THREAD.
+- Keep the story under ${words} words.
+
 Reply in exactly this format and nothing else:
-HEADLINE: <one sentence, at most 20 words, about what stands out; never the date>
-- <bullet, at most 22 words>
-NEXT: <one gentle, specific suggestion for the rest of ${period}>`;
+TITLE: <a short title for ${period}, 3 to 9 words, in sentence case, like a chapter title; from what happened, never the date or a number>
+STORY:
+<paragraph 1>
+
+<paragraph 2, optional>
+THREAD: <one sentence on something that connects entries or changed across ${period}, that the story didn't already say, using only what the entries say; leave out the line if nothing does>
+NEXT: <one gentle, specific idea for what's left of ${period}, grounded in what they wrote>`;
 
 const CHAT_SYSTEM = (today: string) => `You are the private assistant inside the user's own encrypted journal app. Today is ${today}.
 Answer ONLY from the FACTS and ENTRIES provided.
@@ -226,14 +238,15 @@ export function aiRoutes() {
     const period = ['today', 'this week', 'this month'].includes(String(b?.period)) ? String(b!.period) : 'this week';
     const over = await meter(c.env, c.get('pubkey'));
     if (over) return c.json({ error: over }, 429);
-    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 10)
-      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 40)}: ${clip(e.text, 900)}`).join('\n');
+    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 16)
+      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 60)}: ${clip(e.text, 700)}`).join('\n');
+    const words = period === 'today' ? 140 : period === 'this week' ? 220 : 260;
     const r = await c.env.AI.run(MODELS.llm, {
       messages: [
-        { role: 'system', content: OVERVIEW_SYSTEM(period, clip(b?.today, 60) || new Date().toDateString()) },
-        { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES:\n${entries || '(none)'}` },
+        { role: 'system', content: OVERVIEW_SYSTEM(period, clip(b?.today, 60) || new Date().toDateString(), words) },
+        { role: 'user', content: `FACTS (background only):\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES (in time order):\n${entries || '(none)'}` },
       ],
-      max_tokens: 350, temperature: 0.2,
+      max_tokens: 700, temperature: 0.5,
     } as never) as { response?: unknown };
     const text = typeof r.response === 'string' ? r.response : '';
     if (!text.trim()) return c.json({ error: 'empty reply' }, 502);
