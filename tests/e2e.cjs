@@ -199,7 +199,7 @@ async function restore(page, phrase) {
 
   // --- PWA: manifest + service worker + offline reload ---
   const manifest = await (await page.request.get(URL + 'manifest.webmanifest')).json();
-  if (manifest.name !== 'seouk26' || !manifest.icons.some((i) => i.purpose === 'maskable')) throw new Error('manifest');
+  if (manifest.name !== 'seouk26 — a.journal.loop' || manifest.short_name !== 'seouk26' || !manifest.icons.some((i) => i.purpose === 'maskable')) throw new Error('manifest');
   const swOk = await page.evaluate(async () => !!(await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 8000))])));
   if (!swOk) throw new Error('service worker not active');
   await page.reload(); await page.locator('.feed').waitFor(); // let the SW control the page
