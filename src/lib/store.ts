@@ -104,12 +104,15 @@ export async function unlock(phrase: string, remember: boolean) {
   if (remember) void set(PHRASE_KEY, phrase, idb).catch(() => undefined);
   // ask the browser not to evict this site's storage under disk pressure (granted for installed apps)
   void navigator.storage?.persist?.().catch(() => undefined);
-  emit({ keys });
-  rows = (await get(k('rows'), idb)) ?? {};
-  dirty = new Set((await get(k('dirty'), idb)) ?? []);
-  pendingBlobs = new Set((await get(k('pending'), idb)) ?? []);
-  lastSeq = (await get(k('seq'), idb)) ?? 0;
+  // Read this vault's saved rows before the keys go public: nothing may write a note into the
+  // in-memory map that the line below would then replace (a note made in that gap was lost).
+  const kk = (n: string) => `${keys.pubkeyHex.slice(0, 16)}:${n}`; // same as k(), before state.keys is set
+  rows = (await get(kk('rows'), idb)) ?? {};
+  dirty = new Set((await get(kk('dirty'), idb)) ?? []);
+  pendingBlobs = new Set((await get(kk('pending'), idb)) ?? []);
+  lastSeq = (await get(kk('seq'), idb)) ?? 0;
   notes = new Map();
+  emit({ keys });
   // Newest rows first, so the first screen shows after a small batch; the rest decrypt in
   // short slices between frames instead of one long freeze (2,000 rows ≈ 0.4 s on a mid phone).
   const list = Object.values(rows).sort((a, b) => b.updated_at - a.updated_at);
