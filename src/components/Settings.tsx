@@ -3,12 +3,16 @@ import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, E
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
+import { markPhraseSaved, usePhraseSaved } from '../lib/backup';
+import { toast } from '../lib/ui';
 
-async function openVault() {
+async function openVault(saved: boolean) {
   const p = prompt('Recovery phrase (12 or 24 words)')?.trim().toLowerCase().split(/\s+/).join(' ');
   if (!p) return;
-  if (!isValidPhrase(p)) return alert('That phrase is not valid.');
-  if (!confirm('Switch to that vault? Note down this device\'s current phrase first if you want to come back to it.')) return;
+  if (!isValidPhrase(p)) return alert('That phrase is not valid. Check the spelling and the order of the words.');
+  if (p === currentPhrase()) return alert('That journal is already open.');
+  if (!confirm(saved ? 'Open that journal on this device? This one stays on the server; open it again later with its phrase.'
+    : "Open that journal? You haven't saved THIS journal's recovery phrase yet. Without it you can't come back to this journal. Continue anyway?")) return;
   await switchVault(p);
   location.hash = '#/journal';
 }
@@ -28,6 +32,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
   const canInstall = useCanInstall();
   const [u, setU] = useState<{ used: number; count: number; quota: number }>();
   const [reveal, setReveal] = useState(false);
+  const saved = usePhraseSaved(pub);
   useEffect(() => { usage().then(setU).catch(() => undefined); }, []);
 
   return (
@@ -55,12 +60,18 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
-        <Group title="Security" foot="A vault was created for this device automatically. Its recovery phrase is the only way to open it elsewhere or after clearing browser data.">
-          <Row icon={<KeyRound />} tone="orange" label="Account ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
+        <Group title="Recovery phrase" foot="These words are the only key to your journal. There is no account or e-mail to reset it, and nobody (not even the server) can recover it for you. Write them down on paper or keep them in a password manager.">
+          <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
-            ? <div className="ios-phrase">{currentPhrase().split(' ').map((w, i) => <span key={i}><i>{i + 1}</i>{w}</span>)}</div>
-            : <Row icon={<Eye />} tone="orange" label="Show recovery phrase" onClick={() => confirm('Make sure nobody can see your screen.') && setReveal(true)} chevron />}
-          <Row icon={<LogIn />} tone="gray" label="Open another vault" detail="Paste a recovery phrase from another device" onClick={() => void openVault()} chevron />
+            ? <>
+                <div className="ios-phrase">{currentPhrase().split(' ').map((w, i) => <span key={i}><i>{i + 1}</i>{w}</span>)}</div>
+                <div className="phrase-actions">
+                  <button className="btn-ghost" onClick={() => void navigator.clipboard?.writeText(currentPhrase()).then(() => toast('Phrase copied. Paste it somewhere safe, then clear your clipboard.'), () => toast('Could not copy'))}>Copy</button>
+                  <button className="btn-primary" onClick={() => { markPhraseSaved(pub); setReveal(false); toast('Thanks. Keep it somewhere safe.'); }}>{saved ? 'Hide' : "I've saved it"}</button>
+                </div>
+              </>
+            : <Row icon={<Eye />} tone="orange" label="Show recovery phrase" detail={saved ? 'Saved' : 'Not saved yet'} onClick={() => confirm('Make sure nobody can see your screen.') && setReveal(true)} chevron />}
+          <Row icon={<LogIn />} tone="gray" label="Open another journal" detail="With the recovery phrase from another device" onClick={() => void openVault(saved)} chevron />
         </Group>
         <Group>
           <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"

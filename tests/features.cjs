@@ -227,6 +227,7 @@ async function seed(page) {
     // phone navigation
     const phone = await browser.newContext({ ...devices['iPhone 13'] });
     const pp = await phone.newPage();
+    await pp.addInitScript(() => localStorage.setItem('sk:test', '1'));
     await pp.goto(URL);
     await pp.locator('.feed').waitFor();
     ok(await pp.locator('.tabbar a[aria-label="Calendar"]').isVisible() && !(await pp.locator('.tabbar a[aria-label="Settings"]').count()), 'phone: tab bar has Calendar, Settings moved');
@@ -359,7 +360,7 @@ async function seed(page) {
     const d2 = await fresh(browser, { colorScheme: 'dark' });
     d2.page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(phrase) : d.accept()));
     await d2.page.goto(URL + '#/settings');
-    await d2.page.locator('.ios-row', { hasText: 'Open another vault' }).click();
+    await d2.page.locator('.ios-row', { hasText: 'Open another journal' }).click();
     await d2.page.waitForFunction((id) => window.__sk.getState().folders.some((f) => f.id === id), travelId, { timeout: 20000 });
     const n2 = await d2.page.evaluate(() => window.__sk.getState().notes.find((n) => n.title === 'Lisbon plan'));
     ok(n2 && n2.folderId === travelId && n2.date === due && n2.pinned && n2.tasks[0].due === due, 'sync: folder, date, pin and due date arrive on device 2');

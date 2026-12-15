@@ -8,14 +8,13 @@ fs.mkdirSync(OUT, { recursive: true });
 const log = (...a) => console.log('✓', ...a);
 const shot = (p, name) => p.screenshot({ path: `${OUT}/${name}.png` });
 
+// a new device: the first-run screen → "I already have a journal" → phrase
 async function restore(page, phrase) {
-  await page.goto(URL + '#/settings');
-  await page.locator('.ios-row', { hasText: 'Open another vault' }).waitFor();
-  const onDialog = (d) => (d.type() === 'prompt' ? d.accept(phrase) : d.accept());
-  page.on('dialog', onDialog);
-  await page.locator('.ios-row', { hasText: 'Open another vault' }).click();
+  await page.goto(URL);
+  await page.getByRole('button', { name: 'I already have a journal' }).click();
+  await page.getByLabel('Recovery phrase').fill('  ' + phrase.toUpperCase().replace(/ /g, '   ') + '\n'); // messy paste still works
+  await page.getByRole('button', { name: 'Open my journal' }).click();
   await page.locator('.feed').waitFor();
-  page.off('dialog', onDialog);
 }
 
 (async () => {
@@ -26,19 +25,52 @@ async function restore(page, phrase) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
-  // --- no sign-up: first visit opens straight into a fresh vault ---
+  // --- first run: one tap to start; nothing is created until then ---
   await page.goto(URL);
+  await page.getByRole('button', { name: 'Start my journal' }).waitFor();
+  if (await page.evaluate(() => localStorage.getItem('sk:phrase'))) throw new Error('a journal was created before the person chose');
+  await shot(page, '00-welcome');
+  await page.getByRole('button', { name: 'I already have a journal' }).click();
+  await page.getByLabel('Recovery phrase').fill('apple banana');
+  await page.getByRole('button', { name: 'Open my journal' }).click();
+  await page.getByText("That's 2 words").waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Start my journal' }).click();
   await page.locator('.feed').waitFor();
   await shot(page, '01-first-open');
   const phrase = await page.evaluate(() => localStorage.getItem('sk:phrase'));
-  if (!phrase || phrase.split(' ').length !== 12) throw new Error('no vault auto-created');
-  log('first visit: vault auto-created, no onboarding screens');
+  if (!phrase || phrase.split(' ').length !== 12) throw new Error('no journal created');
+  if (await page.locator('.backup-nudge').count()) throw new Error('backup reminder shown before anything was written');
+  log('first run: Start my journal (one tap); a bad phrase is explained; no reminder while empty');
 
   // --- journal text entry ---
   await page.getByLabel('New entry').fill('Walked along the river this morning. Felt calm. 🌊');
   await page.keyboard.press('Enter');
   await page.locator('.post-text', { hasText: 'river' }).waitFor();
   log('text entry posted');
+  await page.locator('.backup-nudge').waitFor();
+  await page.locator('.backup-nudge').getByRole('button', { name: 'Save it' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.locator('.ios-row', { hasText: 'Show recovery phrase' }).click();
+  await page.getByRole('button', { name: "I've saved it" }).click();
+  await page.goto(URL + '#/');
+  await page.locator('.post-text', { hasText: 'river' }).waitFor();
+  if (await page.locator('.backup-nudge').count()) throw new Error('reminder still shown after saving the phrase');
+  log('reminder to save the recovery phrase appears after the first entry; gone once saved');
+
+  // a failed start-up keeps the phrase and the journal: never a silent new journal
+  const p0 = await page.evaluate(() => localStorage.getItem('sk:phrase'));
+  const bad = await ctx.newPage();
+  await bad.addInitScript(() => { IDBFactory.prototype.open = function () { throw new Error('storage unavailable (test)'); }; });
+  await bad.goto(URL);
+  await bad.getByText("Couldn't open your journal").waitFor();
+  if ((await bad.evaluate(() => localStorage.getItem('sk:phrase'))) !== p0) throw new Error('phrase lost after a failed start-up');
+  await bad.getByRole('button', { name: 'Show my recovery phrase' }).click();
+  await bad.locator('.ios-phrase').waitFor();
+  await bad.close();
+  await page.reload();
+  await page.locator('.post-text', { hasText: 'river' }).waitFor();
+  log('start-up failure: phrase kept, error screen with retry and phrase; next start opens the same journal');
 
   // --- WhatsApp voice: hold + release ---
   const mic = page.getByLabel('Hold to record a voice note');

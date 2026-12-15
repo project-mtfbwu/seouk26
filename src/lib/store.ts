@@ -33,6 +33,8 @@ interface State {
   ready: boolean;
   /** true while older rows are still being decrypted in the background after start-up */
   loading?: boolean;
+  /** opening the saved journal failed at start-up; the phrase is kept, never replaced */
+  bootError?: string;
 }
 
 let state: State = { keys: null, notes: [], folders: [], habits: [], hlogs: [], extras: [], sync: 'idle', pendingUploads: 0, ready: false };
@@ -98,6 +100,10 @@ async function persist() {
 export async function unlock(phrase: string, remember: boolean) {
   const keys = await deriveKeys(phrase);
   (remember ? localStorage : sessionStorage).setItem(PHRASE_KEY, phrase);
+  // a second copy in IndexedDB, so losing one store alone does not lose the key to the journal
+  if (remember) void set(PHRASE_KEY, phrase, idb).catch(() => undefined);
+  // ask the browser not to evict this site's storage under disk pressure (granted for installed apps)
+  void navigator.storage?.persist?.().catch(() => undefined);
   emit({ keys });
   rows = (await get(k('rows'), idb)) ?? {};
   dirty = new Set((await get(k('dirty'), idb)) ?? []);
@@ -123,9 +129,18 @@ export async function unlock(phrase: string, remember: boolean) {
 let unlockGen = 0;
 
 export async function resume() {
-  const phrase = sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY);
-  if (phrase) await unlock(phrase, !!localStorage.getItem(PHRASE_KEY)).catch(() => lock());
-  else emit({ ready: true });
+  let phrase = sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY);
+  if (!phrase) phrase = (await get<string>(PHRASE_KEY, idb).catch(() => undefined)) ?? null;
+  if (!phrase) { emit({ ready: true }); return; }
+  // If opening fails (a storage hiccup, say), keep the phrase and say so. Never forget it and
+  // never start a new journal over it: that is how a journal would look "gone".
+  try { await unlock(phrase, true); emit({ bootError: undefined }); }
+  catch (e) { emit({ ready: true, bootError: e instanceof Error ? e.message : String(e) }); }
+}
+
+/** The phrase saved on this device, even when the journal could not be opened. */
+export async function storedPhrase(): Promise<string> {
+  return sessionStorage.getItem(PHRASE_KEY) ?? localStorage.getItem(PHRASE_KEY) ?? (await get<string>(PHRASE_KEY, idb).catch(() => undefined)) ?? '';
 }
 
 function clearSession() {
@@ -133,6 +148,7 @@ function clearSession() {
   flushPersist(); // write this vault's pending changes under its own key before forgetting them
   sessionStorage.removeItem(PHRASE_KEY);
   localStorage.removeItem(PHRASE_KEY);
+  void del(PHRASE_KEY, idb).catch(() => undefined);
   mediaUrls.forEach((u) => URL.revokeObjectURL(u));
   mediaUrls.clear();
   rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set();

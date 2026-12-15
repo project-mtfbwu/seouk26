@@ -27,7 +27,7 @@ const ok = (m) => console.log('✓', m);
     await p.waitForTimeout(500);
   };
   const wave = p.locator('.vn-wave').first();
-  await wave.scrollIntoViewIfNeeded(); await p.evaluate(() => window.scrollBy(0, -200)); await p.waitForTimeout(300);
+  await wave.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
   const wb = await wave.boundingBox();
   const y0 = await p.evaluate(() => scrollY);
   const dot0 = await p.locator('.vn-dot').first().getAttribute('style');
@@ -57,8 +57,10 @@ const ok = (m) => console.log('✓', m);
   await p.touchscreen.tap(wb2.x + wb2.width * 0.6, wb2.y + wb2.height / 2);
   await p.waitForFunction(() => /left: [1-9]/.test(document.querySelector('.vn-dot').getAttribute('style')), null, { timeout: 5000 });
   ok('tap on the waveform seeks');
-  // 5) hold → menu with Copy text
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pb.x + 40, y: Math.max(300, pb.y) }] });
+  // 5) hold → menu with Copy text (on a post that is on screen now)
+  const tp = p.locator('.post .post-text').nth(2); await tp.evaluate((e) => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
+  const hb = await tp.boundingBox();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hb.x + 30, y: hb.y + hb.height / 2 }] });
   await p.waitForTimeout(700);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await p.locator('.pm').waitFor({ timeout: 3000 });

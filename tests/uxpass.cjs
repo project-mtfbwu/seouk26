@@ -29,6 +29,19 @@ const SCREENS = [
 (async () => {
   const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   let total = 0;
+  // first run (no test mode): the welcome screen and its restore form
+  for (const scheme of ['light', 'dark']) {
+    const wc = await browser.newContext({ ...devices['iPhone 13'], colorScheme: scheme });
+    const w = await wc.newPage();
+    await w.goto(URL);
+    await w.getByRole('button', { name: 'Start my journal' }).waitFor();
+    total += (await uxCheck(w, `welcome (${scheme})`, { primary: ['.welcome .btn-primary'] })).length;
+    await w.screenshot({ path: `${OUT}/${scheme}-welcome.png` });
+    await w.getByRole('button', { name: 'I already have a journal' }).click();
+    total += (await uxCheck(w, `welcome, restore (${scheme})`, { primary: ['.welcome .btn-primary'] })).length;
+    await w.screenshot({ path: `${OUT}/${scheme}-welcome-restore.png` });
+    await wc.close();
+  }
   for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: scheme, permissions: ['camera', 'microphone'] });
     const p = await ctx.newPage();
@@ -62,6 +75,17 @@ const SCREENS = [
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
+    // the reminder to save the recovery phrase, and the revealed phrase in Settings
+    await p.evaluate(() => { location.hash = '#/'; });
+    await p.locator('.backup-nudge').waitFor(); await p.waitForTimeout(500);
+    total += (await uxCheck(p, `backup reminder (${scheme})`, { primary: ['.backup-nudge .pill-btn'] })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-backup-nudge.png` });
+    await p.locator('.backup-nudge .pill-btn').click();
+    p.once('dialog', (d) => d.accept());
+    await p.locator('.ios-row', { hasText: 'Show recovery phrase' }).click();
+    await p.locator('.phrase-actions').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+    total += (await uxCheck(p, `recovery phrase (${scheme})`, { primary: ['.phrase-actions .btn-primary'] })).length;
+    await p.screenshot({ path: `${OUT}/${scheme}-phrase.png` });
     // camera with the live video-log overlay, then the saved video post with it
     await p.evaluate(() => { location.hash = '#/'; });
     await p.locator('.feed-composer').getByLabel('Record a video journal').click();

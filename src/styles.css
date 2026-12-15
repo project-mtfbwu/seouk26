@@ -1323,3 +1323,26 @@ html.media-fs-open, html.media-fs-open body { overflow: hidden; }
 .vc-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; }
 .vc-seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
 @container (max-width: 340px) { .vc-time { display: none; } }
+
+/* ---------- First run / start-up error ---------- */
+.welcome { min-height: 100dvh; display: grid; place-items: center; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); background: var(--bg-app); }
+.welcome-card { width: 100%; max-width: 420px; display: grid; gap: 14px; text-align: center; }
+.welcome-icon { justify-self: center; border-radius: 18px; }
+.welcome h1 { margin: 0; font-size: var(--size-xxl, 28px); font-weight: 800; }
+.welcome-lede { margin: 0; color: var(--fg-muted); font-size: var(--size-md, 16px); line-height: 1.45; }
+.welcome-points { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+.welcome-points li { display: flex; align-items: center; gap: 8px; font-size: var(--size-sm); }
+.welcome-points svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.welcome-actions { display: grid; gap: 10px; margin-top: 8px; text-align: left; }
+.welcome textarea { width: 100%; padding: 12px; border: 1px solid var(--border-input, var(--border-hairline)); border-radius: 12px; background: var(--bg-input); color: var(--fg-default); font: inherit; font-family: var(--font-mono); resize: vertical; }
+.welcome-err { margin: 0; min-height: 1.2em; color: var(--danger, #d32f2f); font-size: var(--size-sm); }
+.btn-primary, .btn-ghost { min-height: 48px; border-radius: var(--radius-pill); font-weight: 700; font-size: var(--size-md, 16px); cursor: pointer; }
+.btn-primary { border: 0; background: var(--accent); color: #fff; }
+.btn-primary:disabled { opacity: .55; cursor: default; }
+.btn-ghost { border: 1px solid var(--border-hairline); background: none; color: var(--fg-default); }
+.welcome .ios-phrase { border: 1px solid var(--border-hairline); border-radius: 12px; text-align: left; }
+.backup-nudge { display: flex; align-items: center; gap: 10px; margin: 8px 16px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--accent) 8%, var(--bg-app)); font-size: var(--size-sm); }
+.backup-nudge > svg { width: 20px; height: 20px; flex: none; color: var(--accent); }
+.backup-nudge p { margin: 0; flex: 1; line-height: 1.35; }
+.backup-nudge .pill-btn { min-height: 44px; flex: none; }
+.phrase-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 14px 14px; }

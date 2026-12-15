@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from 'react';
-import { BookOpen, Captions, CaptionsOff, Pin } from 'lucide-react';
+import { BookOpen, Captions, CaptionsOff, KeyRound, Pin } from 'lucide-react';
+import { usePhraseSaved } from '../lib/backup';
 import { addMedia, createNote, useStore } from '../lib/store';
 import { setAi, useAi } from '../lib/ai';
 import type { Attachment, Note } from '../lib/types';
@@ -31,6 +32,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
   return (
     <section className="view feed">
       <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<TranscriptToggle />} />
+      <BackupNudge has={entries.length > 0} />
       <div className="feed-composer">
         <Composer
           placeholder="What's on your mind?"
@@ -87,5 +89,19 @@ export function TranscriptToggle() {
       aria-label={ai.show ? 'Hide transcripts' : 'Show transcripts'} title={ai.show ? 'Hide transcripts' : 'Show transcripts'}>
       {ai.show ? <Captions /> : <CaptionsOff />}
     </button>
+  );
+}
+
+/** Once there is something to lose: save the recovery phrase (there is no account to recover it from). */
+function BackupNudge({ has }: { has: boolean }) {
+  const pub = useStore((s) => s.keys?.pubkeyHex ?? '');
+  const saved = usePhraseSaved(pub);
+  if (!has || saved) return null;
+  return (
+    <div className="backup-nudge" role="status">
+      <KeyRound aria-hidden />
+      <p><b>Save your recovery phrase.</b> It's the only way to open this journal on another device, or if this browser's data is cleared.</p>
+      <button className="pill-btn" onClick={() => go({ name: 'settings' })}>Save it</button>
+    </div>
   );
 }
