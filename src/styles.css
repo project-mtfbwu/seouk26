@@ -1268,7 +1268,7 @@ button.he-row:hover { background: var(--bg-hover); }
 
 /* ---------- Video log HUD (overlay only; Settings → Recording turns it off) ---------- */
 .media, .cam { container-type: size; }
-.hud { --hud: #8fe9ff; position: absolute; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--font-mono); font-size: max(6px, 1.5cqw); line-height: 1.2; letter-spacing: .04em; text-shadow: 0 0 4px rgba(0, 200, 255, .55), 0 1px 1px rgba(0, 0, 0, .8); text-transform: uppercase; }
+.hud { font-variant-numeric: tabular-nums; --hud: #8fe9ff; position: absolute; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--font-mono); font-size: max(6px, 1.5cqw); line-height: 1.2; letter-spacing: .04em; text-shadow: 0 0 4px rgba(0, 200, 255, .55), 0 1px 1px rgba(0, 0, 0, .8); text-transform: uppercase; }
 .hud::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .07) 2px 3px); }
 .hud-tabs { position: absolute; top: 4%; left: 2.5%; display: flex; align-items: stretch; border: 1px solid color-mix(in srgb, var(--hud) 70%, transparent); border-radius: 4px; padding: 1px; gap: 1px; background: rgba(0, 20, 30, .35); }
 .hud-tabs > * { padding: .2em .6em; border-radius: 3px; font-style: normal; font-weight: 600; white-space: nowrap; }
@@ -1277,10 +1277,10 @@ button.he-row:hover { background: var(--bg-hover); }
 .hud-tabs i.on { background: rgba(255, 60, 60, .35); color: #ffd0d0; }
 .hud-rec { position: absolute; top: calc(4% + 2.2em); left: 2.8%; color: #ff6b6b; font-weight: 700; animation: hud-blink 1s steps(2) infinite; text-shadow: 0 0 6px rgba(255, 60, 60, .8); }
 .hud-data { position: absolute; left: 2.5%; bottom: 5%; display: grid; gap: .25em; }
-.media.player .hud-data { bottom: calc(5% + 62px); transition: bottom var(--motion-base); }
-/* full screen: lift only by the part of the bar that actually covers the picture (none when letterboxed) */
-.media.player.fs.bar-on .hud-data, .media.player.bar-on:fullscreen .hud-data { bottom: calc(5% + max(0px, 62px - (100cqh - min(100cqh, 100cqw / var(--arn, 1.7778))) / 2)); }
-.media.player:not(.bar-on) .hud-data { bottom: 5%; }
+.media.player .hud-data { bottom: calc(5% + 62px); }
+/* The data block sits in one place, clear of the control bar, whether the bar is showing or not (no jumping).
+   Full screen: lift only by the part of the bar that actually covers the picture (none when letterboxed). */
+.media.player.fs .hud-data, .media.player:fullscreen .hud-data { bottom: calc(5% + max(0px, 62px - (100cqh - min(100cqh, 100cqw / var(--arn, 1.7778))) / 2)); }
 .hud-mark { display: flex; align-items: center; gap: .35em; font-size: 1.05em; }
 .hud-mark svg { width: 1.3em; height: 1.3em; }
 .hud-mark b { font-weight: 800; text-transform: none; letter-spacing: .02em; }
