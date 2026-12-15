@@ -140,7 +140,7 @@ export function Shell({ shareText }: { shareText?: string }) {
       <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
       {route.name === 'habits' && <button className="fab" onClick={() => go({ name: 'habit-edit', id: 'new' })} aria-label="New habit"><Plus /></button>}
-      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit', 'tasks', 'task'].includes(route.name) && (
+      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit', 'tasks', 'task', 'share'].includes(route.name) && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">

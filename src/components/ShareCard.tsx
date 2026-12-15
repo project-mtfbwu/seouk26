@@ -4,7 +4,7 @@
  * you wrote or said, and the photo you pick never leaves the device.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, ImagePlus, Share2, Shuffle } from 'lucide-react';
+import { Camera, Download, ImagePlus, Mountain, Share2, Shuffle } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { useHabitData } from '../lib/habitStore';
 import { ditherPixels, lines, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
@@ -343,6 +343,12 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [bg, setBg] = useState(() => BACKGROUNDS[Math.floor(Math.random() * BACKGROUNDS.length)].id);
   const [photo, setPhoto] = useState<string>();
   const [ditherPhoto, setDitherPhoto] = useState(false);
+  const [srcTab, setSrcTab] = useState<'land' | 'photo'>('land');
+  function pick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; if (!f) return;
+    if (photo) URL.revokeObjectURL(photo);
+    setPhoto(URL.createObjectURL(f)); setBg('photo'); setSrcTab('photo'); e.target.value = '';
+  }
   const stats = useMemo(() => shareStats(notes, habits, marksOf, period, todayYmd()), [notes, habits, marksOf, period]);
   const suggestions = useMemo(() => lines(stats), [stats]);
   const [line, setLine] = useState('');
@@ -387,6 +393,8 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
       <Header title="Share" onBack={() => back({ name: 'journal' })} />
       <div className="sh-body">
         <div className={`sh-preview ${fmt}`}>
+          <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
+            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>
           <canvas ref={canvas} role="img" aria-label={`Share card preview: ${stats.title}, ${stats.when}. ${line}. ${tiles.map((t) => `${t.n} ${t.label}`).join(', ') || 'No activity yet'}.`} />
         </div>
         <div className="sh-controls">
@@ -398,6 +406,31 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
               {(Object.keys(FORMATS) as Format[]).map((f) => <button key={f} className={fmt === f ? 'on' : ''} aria-pressed={fmt === f} onClick={() => setFmt(f)}>{FORMATS[f].label}</button>)}
             </div>
           </div>
+
+          <div className="sh-src" role="tablist" aria-label="Background">
+            <button role="tab" aria-selected={srcTab === 'land'} className={srcTab === 'land' ? 'on' : ''} onClick={() => setSrcTab('land')}><Mountain aria-hidden /> Landscapes</button>
+            <button role="tab" aria-selected={srcTab === 'photo'} className={srcTab === 'photo' ? 'on' : ''} onClick={() => setSrcTab('photo')}><ImagePlus aria-hidden /> My photo</button>
+          </div>
+          {srcTab === 'land' ? <>
+            <div className="sh-bgs" role="radiogroup" aria-label="Landscape">
+              {BACKGROUNDS.map((b) => (
+                <button key={b.id} role="radio" aria-checked={bg === b.id} aria-label={b.label} className={bg === b.id ? 'on' : ''} onClick={() => setBg(b.id)}>
+                  <img src={`/share/${b.id}.jpg`} alt="" loading="lazy" />
+                </button>
+              ))}
+            </div>
+            <p className="muted small">Retro-futurist landscapes made with AI (FLUX.1 schnell on Cloudflare).</p>
+          </> : <>
+            <div className="sh-photo-pick">
+              {photo && <button className={`sh-photo-thumb${bg === 'photo' ? ' on' : ''}`} aria-label="Use my photo" aria-pressed={bg === 'photo'} onClick={() => setBg('photo')}><img src={photo} alt="" /></button>}
+              <label className="sh-photo btn-ghost"><ImagePlus aria-hidden /> {photo ? 'Change photo' : 'Choose a photo'}
+                <input type="file" accept="image/*" className="sr-only" onChange={pick} /></label>
+              <label className="btn-ghost"><Camera aria-hidden /> Take a photo
+                <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={pick} /></label>
+            </div>
+            {photo && <label className="switch-row"><input type="checkbox" checked={ditherPhoto} onChange={(e) => setDitherPhoto(e.target.checked)} /> Retro dither my photo</label>}
+            <p className="muted small">Your photo stays on this device. It is never uploaded.</p>
+          </>}
 
           <h3 className="sh-h" id="sh-style-h">Style</h3>
           <div className="chips sh-styles" role="radiogroup" aria-labelledby="sh-style-h">
@@ -414,23 +447,6 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
             ))}
           </div>
 
-          <h3 className="sh-h" id="sh-bg-h">Background</h3>
-          <div className="sh-bgs" role="radiogroup" aria-labelledby="sh-bg-h">
-            {BACKGROUNDS.map((b) => (
-              <button key={b.id} role="radio" aria-checked={bg === b.id} aria-label={b.label} className={bg === b.id ? 'on' : ''} onClick={() => setBg(b.id)}>
-                <img src={`/share/${b.id}.jpg`} alt="" loading="lazy" />
-              </button>
-            ))}
-            <label className={`sh-photo${bg === 'photo' ? ' on' : ''}`} role="radio" aria-checked={bg === 'photo'} aria-label="Your own photo" tabIndex={0}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); (e.currentTarget.querySelector('input') as HTMLInputElement).click(); } }}>
-              {photo ? <img src={photo} alt="" /> : <ImagePlus aria-hidden />}
-              <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (photo) URL.revokeObjectURL(photo); setPhoto(URL.createObjectURL(f)); setBg('photo'); e.target.value = ''; }} />
-            </label>
-          </div>
-          <p className="muted small">Landscapes made with AI (FLUX.1 schnell on Cloudflare). Your own photo stays on this device.</p>
-          {bg === 'photo' && photo && (
-            <label className="switch-row"><input type="checkbox" checked={ditherPhoto} onChange={(e) => setDitherPhoto(e.target.checked)} /> Retro dither my photo</label>
-          )}
 
           <h3 className="sh-h"><label htmlFor="sh-line">Line</label></h3>
           <div className="sh-line">

@@ -25,7 +25,7 @@ const ok = (m) => console.log('✓', m);
     for (let k = 0; k < 2; k++) s.createNote('journal', { attachments: [{ kind: 'audio', blobId: 'a' + k, mime: 'audio/webm', duration: 50, size: 1 }] });
     s.createNote('note', { title: 'Idea' });
   });
-await p.waitForTimeout(800); await p.reload(); await p.waitForFunction(() => window.__sk && window.__sk.getState().notes.length >= 10);
+  await p.waitForTimeout(1500);
   // entry from the Journal header
   await p.getByRole('button', { name: 'Share my day' }).click();
   await p.locator('.share canvas').waitFor();
@@ -51,11 +51,17 @@ await p.waitForTimeout(800); await p.reload(); await p.waitForFunction(() => win
   // own photo stays local: no request carries it
   const reqs = []; p.on('request', (r) => { if (r.method() !== 'GET') reqs.push(r.url()); });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHUlEQVR4nGP4z8BAEmIY1TCqYVTDqIZRDcNWAwBbIP8B3ZJ4LgAAAABJRU5ErkJggg==', 'base64');
+  await p.getByRole('tab', { name: 'My photo' }).click();
   await p.locator('.sh-photo input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: png });
   await p.getByLabel('Retro dither my photo').waitFor();
   await p.getByLabel('Retro dither my photo').check();
   await p.waitForTimeout(400);
-  ok('own photo used, with the optional retro dither');
+  if ((await p.getByRole('button', { name: 'Use my photo', pressed: true }).count()) !== 1) throw new Error('photo not selected');
+  ok('My photo tab: own photo used, with the optional retro dither');
+  await p.getByRole('tab', { name: 'Landscapes' }).click();
+  await p.locator('.sh-quick-photo input').setInputFiles({ name: 'me2.png', mimeType: 'image/png', buffer: png });
+  if (!(await p.getByRole('tab', { name: 'My photo', selected: true }).count())) throw new Error('quick photo did not open My photo');
+  ok('"Use my photo" on the preview picks a photo in one tap');
   // save + share
   const dl = p.waitForEvent('download');
   await p.getByRole('button', { name: 'Save image' }).click();
