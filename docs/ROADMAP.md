@@ -84,3 +84,17 @@ Tags keep using `tags[]`; inline `#tags` in the text are derived on read, never 
 - Full regression e2e across all phases, phone + desktop, light + dark.
 - Performance with 2,000 seeded items (search under 50 ms a keystroke, calendar month render).
 - Accessibility pass (labels, focus order, keyboard), docs, deploy, final report.
+
+## Open gaps (logged 15 Dec 2026, to do later)
+
+1. **Shared users private from the owner (encryption).** Sign-in now keeps each person's
+   recovery phrase sealed under the Worker secret `ACCOUNT_SECRET` (custodial): whoever holds
+   that secret plus D1 can open any journal. Fix: wrap the phrase on the device with a passkey
+   (WebAuthn PRF) or a password (Argon2id) before upload, so the server stores only a box it
+   cannot open. Trade-off: a lost passkey/password with no saved phrase = journal gone.
+   Also: per-user Access rule for invited e-mails; in-app note on what AI sends to Cloudflare.
+2. **Share one entry as a link (X-style).** Not built yet. See the proposal in chat:
+   end-to-end-encrypted link (key in the `#fragment`, server never sees it) by default, plus an
+   opt-in public preview card for chat apps.
+3. **Local AI tests behind Access.** `wrangler dev` uses the remote AI binding, which now hits
+   Access; needs an Access service token for dev. Until then local runs use `wrangler.noai.jsonc`.
