@@ -48,15 +48,8 @@ async function restore(page, phrase) {
   await page.keyboard.press('Enter');
   await page.locator('.post-text', { hasText: 'river' }).waitFor();
   log('text entry posted');
-  await page.locator('.backup-nudge').waitFor();
-  await page.locator('.backup-nudge').getByRole('button', { name: 'Save it' }).click();
-  page.once('dialog', (d) => d.accept());
-  await page.locator('.ios-row', { hasText: 'Show recovery phrase' }).click();
-  await page.getByRole('button', { name: "I've saved it" }).click();
-  await page.goto(URL + '#/');
-  await page.locator('.post-text', { hasText: 'river' }).waitFor();
-  if (await page.locator('.backup-nudge').count()) throw new Error('reminder still shown after saving the phrase');
-  log('reminder to save the recovery phrase appears after the first entry; gone once saved');
+  if (await page.locator('.backup-nudge').count()) throw new Error('recovery banner shown');
+  log('no recovery-phrase banner (sign-in keeps the journal instead)');
 
   // a failed start-up keeps the phrase and the journal: never a silent new journal
   const p0 = await page.evaluate(() => localStorage.getItem('sk:phrase'));

@@ -4,6 +4,7 @@ import { newPhrase } from './crypto/keys';
 import { BootError, Welcome } from './components/Welcome';
 import { useTheme } from './lib/theme';
 import { Shell } from './components/Shell';
+import { resolveConflict, syncAccount, useAccountConflict } from './lib/account';
 
 /** Text shared into the installed PWA (Web Share Target) arrives as ?text=… and pre-fills the composer. */
 function takeShared() {
@@ -19,10 +20,21 @@ export function App() {
   const bootError = useStore((s) => s.bootError);
   const [shared] = useState(takeShared);
   useTheme();
-  useEffect(() => { void resume(); }, []);
+  const [acctDone, setAcctDone] = useState(false);
+  const conflict = useAccountConflict();
+  useEffect(() => { void resume().then(() => syncAccount()).catch(() => undefined).finally(() => setAcctDone(true)); }, []);
   // feature test suites only (this browser profile opted in): skip the first-run screen
   useEffect(() => { if (ready && !unlocked && !bootError && localStorage.getItem('sk:test') === '1') void unlock(newPhrase(12), true); }, [ready, unlocked, bootError]);
-  if (!ready) return <div className="boot" aria-busy="true" />;
+  if (!ready || !acctDone) return <div className="boot" aria-busy="true" />;
+  if (conflict) return (
+    <main className="welcome"><div className="welcome-card">
+      <h1>Which journal?</h1>
+      <p className="welcome-lede">This device has a different journal from the one in your account.</p>
+      <button className="btn-primary" onClick={() => void resolveConflict('account')}>Open my account's journal</button>
+      <button className="btn-ghost" onClick={() => void resolveConflict('device')}>Use this device's journal for my account</button>
+      <p className="muted small">The journal you don't pick stays on the server; you can still open it with its recovery phrase.</p>
+    </div></main>
+  );
   // A saved journal that failed to open is never replaced by a new one.
   if (bootError && !unlocked) return <BootError message={bootError} />;
   // First run here: start a journal or open an existing one with its phrase (no silent new vaults).

@@ -1402,3 +1402,6 @@ html.media-fs-open, html.media-fs-open body { overflow: hidden; }
 .sh-hold { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.88); color: #fff; text-align: center; }
 .sh-hold img { max-width: 100%; max-height: 68dvh; border-radius: 12px; -webkit-touch-callout: default; user-select: auto; }
 .sh-hold .btn-primary { min-width: 160px; min-height: 48px; }
+/* Mono by default (JetBrains Mono, bundled); Settings → Font → System switches back. */
+html:not(.font-system) { --font-ui: var(--font-mono); }
+html:not(.font-system) body { letter-spacing: -0.01em; }

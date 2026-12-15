@@ -75,12 +75,8 @@ const SCREENS = [
       await p.screenshot({ path: `${OUT}/${scheme}-${name.replace(/\W+/g, '-')}.png` });
       await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     }
-    // the reminder to save the recovery phrase, and the revealed phrase in Settings
-    await p.evaluate(() => { location.hash = '#/'; });
-    await p.locator('.backup-nudge').waitFor(); await p.waitForTimeout(500);
-    total += (await uxCheck(p, `backup reminder (${scheme})`, { primary: ['.backup-nudge .pill-btn'] })).length;
-    await p.screenshot({ path: `${OUT}/${scheme}-backup-nudge.png` });
-    await p.locator('.backup-nudge .pill-btn').click();
+    // the revealed phrase in Settings
+    await p.evaluate(() => { location.hash = '#/settings'; });
     p.once('dialog', (d) => d.accept());
     await p.locator('.ios-row', { hasText: 'Show recovery phrase' }).click();
     await p.locator('.phrase-actions').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);

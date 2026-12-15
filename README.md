@@ -62,6 +62,9 @@ Each feature copies the interaction design of the app that does it best. See [do
 
 - **Share card:** a picture of your day or week for Stories and posts, with counts only (video logs, voice notes, entries, notes, tasks, habit check-ins, minutes recorded) plus a motivation line from your streak. Five styles: Frame (dot-matrix), Handset (old phone screen), Signal (serif and glitch), Poster (hashtag block) and Classic. Choose a colour and one of 8 dithered retro-futurist landscapes, made with FLUX.1 schnell on Workers AI, or your own photo. Everything is drawn on the device; nothing is uploaded, and nothing you wrote or said appears on the card.
 
+- **Sign-in:** the app sits behind Cloudflare Access (one-time email code), the same login as the owner's other Access apps, and stays signed in for up to a month. Once signed in, the server keeps your recovery phrase sealed (XChaCha20-Poly1305, key from the `ACCOUNT_SECRET` Worker secret, row id an HMAC of the e-mail), so every signed-in device opens the same journal with nothing to type. **This is custodial:** whoever holds that secret and the database could open the journal. Log out (Settings) clears the journal from the device and ends the Access session.
+- **Font:** mono by default (JetBrains Mono, SIL Open Font License), or System in Settings → Appearance.
+
 ## What Cloudflare stores
 
 D1, one row per item:

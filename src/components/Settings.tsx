@@ -1,5 +1,6 @@
+import { logOut, useAccount } from '../lib/account';
 import { useEffect, useState } from 'react';
-import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, Moon, RefreshCw, Share, Sparkles, Trash2 } from 'lucide-react';
+import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
@@ -26,6 +27,9 @@ import { back } from '../lib/router';
 /** iOS Settings: grouped inset lists with leading icon tiles. */
 export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: ThemePref) => void }) {
   const pub = useStore((s) => s.keys?.pubkeyHex ?? '');
+  const acct = useAccount();
+  const [font, setFontState] = useState<'mono' | 'system'>(() => (localStorage.getItem('sk:font') === 'system' ? 'system' : 'mono'));
+  const setFont = (f: 'mono' | 'system') => { setFontState(f); localStorage.setItem('sk:font', f); document.documentElement.classList.toggle('font-system', f === 'system'); };
   const count = useStore((s) => s.notes.length);
   const sync = useStore((s) => s.sync);
   const last = useStore((s) => s.lastSyncedAt);
@@ -46,10 +50,15 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
               : <Row icon={<Share />} tone="blue" label="Add to Home Screen" detail={isIOS() ? 'In Safari: Share → Add to Home Screen' : 'Use your browser menu → Install app'} />}
           </Group>
         )}
-        <Group title="Appearance" foot="Colours come from VS Code's Default Light+ and Dark+ themes.">
+        <Group title="Appearance" foot="Colours come from VS Code's Default Light+ and Dark+ themes. Mono uses JetBrains Mono (SIL Open Font License).">
           <Row icon={<Moon />} tone="purple" label="Theme">
             <div className="seg">
               {(Object.keys(THEME_LABEL) as ThemePref[]).map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => setTheme(t)} aria-pressed={theme === t}>{THEME_LABEL[t]}</button>)}
+            </div>
+          </Row>
+          <Row icon={<Type />} tone="gray" label="Font">
+            <div className="seg">
+              {(['mono', 'system'] as const).map((f) => <button key={f} className={font === f ? 'on' : ''} onClick={() => setFont(f)} aria-pressed={font === f}>{f === 'mono' ? 'Mono' : 'System'}</button>)}
             </div>
           </Row>
         </Group>
@@ -60,6 +69,12 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
+        {acct?.signedIn && (
+          <Group title="Account" foot="Signed in with your Cloudflare login, the same one as your other apps. Your journal opens on any device where you sign in. Logging out also removes the journal from this device until you sign in again.">
+            <Row icon={<UserRound />} tone="blue" label="Signed in" detail={acct.email} />
+            <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out? Your journal stays in your account; sign in again to open it.')) logOut(); }} chevron />
+          </Group>
+        )}
         <Group title="Recovery phrase" foot="These words are the only key to your journal. There is no account or e-mail to reset it, and nobody (not even the server) can recover it for you. Write them down on paper or keep them in a password manager.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal

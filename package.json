@@ -21,6 +21,7 @@
     "deploy:embedded": "npm run build && node scripts/embed-assets.mjs && wrangler d1 migrations apply seouk26 --remote -c wrangler.embedded.json && wrangler deploy -c wrangler.embedded.json"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@noble/ciphers": "^2.5.0",
     "@noble/ed25519": "^3.3.0",
     "@noble/hashes": "^2.5.0",

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { verifyRequest } from './auth';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
+import { accountRoutes, type AccountEnv } from './account';
 
 type Env = {
   DB: D1Database;
@@ -9,7 +10,7 @@ type Env = {
   ASSETS: Fetcher;
   MEDIA_QUOTA_BYTES: string;
   MAX_BLOB_BYTES: string;
-} & AiEnv & PushEnv;
+} & AiEnv & PushEnv & AccountEnv;
 type Vars = { pubkey: string; body: Uint8Array };
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -19,10 +20,12 @@ const MAX_NOTE_CIPHERTEXT = 2_000_000; // ~1.5 MB of encrypted JSON per note (th
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
 
 app.get('/health', (c) => c.json({ ok: true }));
+// Sign-in (Cloudflare Access): authenticated by the Access JWT, not the phrase key.
+app.route('/account', accountRoutes);
 
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
-  if (c.req.path === '/api/health') return next();
+  if (c.req.path === '/api/health' || c.req.path === '/api/account') return next();
   const isMediaUpload = c.req.method === 'PUT' && c.req.path.startsWith('/api/blobs/');
   let body: Uint8Array = new Uint8Array();
   if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {

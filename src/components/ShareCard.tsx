@@ -4,7 +4,7 @@
  * you wrote or said, and the photo you pick never leaves the device.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, ImagePlus, Mountain, Share2, Shuffle } from 'lucide-react';
+import { Camera, Download, ImagePlus, Mountain, RotateCcw, Share2, Shuffle } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { useHabitData } from '../lib/habitStore';
 import { ditherPixels, lines, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
@@ -12,7 +12,7 @@ import { today as todayYmd } from '../lib/calendar';
 import { toast } from '../lib/ui';
 import { back } from '../lib/router';
 import { Header } from './Header';
-import { ADV, LINE, drawPixels, pixelSafe, wrapChars } from '../lib/pixelFont';
+import { ADV, LINE, drawPixels, pixelSafe, pixelWidth, wrapChars } from '../lib/pixelFont';
 
 const FORMATS = { story: { w: 1080, h: 1920, label: 'Story' }, post: { w: 1080, h: 1350, label: 'Post' }, square: { w: 1080, h: 1080, label: 'Square' } } as const;
 type Format = keyof typeof FORMATS;
@@ -105,9 +105,10 @@ function drawFrame(c: Ctx) {
   g.addColorStop(0, 'rgba(0,0,0,.68)'); g.addColorStop(0.7, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,.2)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const m = 54, sw = 26, r = 34, sq = o.fmt === 'square';
   ctx.strokeStyle = acc; ctx.lineWidth = sw; rr(ctx, m + sw / 2, m + sw / 2, W - 2 * m - sw, H - 2 * m - sw, r); ctx.stroke();
-  const fs = sq ? 86 : 104;
+  const head = o.stats.title.toUpperCase();
+  let fs = sq ? 86 : 104;
   ctx.font = `900 ${fs}px ${c.heavy}`;
-  const head = `${o.stats.title.toUpperCase()} '${o.stats.range.from.slice(2, 4)}`;
+  while (fs > 40 && ctx.measureText(head).width * 0.88 + 88 > W - 2 * m - 40) { fs -= 4; ctx.font = `900 ${fs}px ${c.heavy}`; }
   const tw = ctx.measureText(head).width * 0.88, tabH = fs * 1.36, tabW = tw + 88;
   ctx.fillStyle = acc; rr(ctx, m, m, tabW, tabH, r); ctx.fill();
   ctx.save(); ctx.translate(m + 44, m + tabH * 0.75); ctx.scale(0.88, 1); ctx.fillStyle = ink; ctx.fillText(head, 0, 0); ctx.restore();
@@ -180,7 +181,8 @@ function drawHandset(c: Ctx) {
   let y = sy + 90;
   const bottom = py + ph - 56 - (sq ? 46 : 54) - 36;
   if (!sq) { const bh = story ? 360 : 220; oneBit(c, L, y, R - L, bh, 7, ink); y += bh + 34; }
-  const ct = sq ? 12 : 13;
+  let ct = sq ? 12 : 13;
+  while (ct > 5 && pixelWidth(o.stats.title, ct) > R - L) ct--;
   drawPixels(ctx, o.stats.title, L, y, ct); y += 7 * ct + 22;
   drawPixels(ctx, o.stats.period === 'today' ? `${new Date(+o.stats.range.from.slice(0, 4), +o.stats.range.from.slice(5, 7) - 1, +o.stats.range.from.slice(8)).toLocaleDateString('en-GB', { weekday: 'short' })} ${shortWhen(o.stats)}` : shortWhen(o.stats), L, y, 5); y += LINE * 5 + 22;
   const safe = pixelSafe(o.line), stat = o.tiles.slice(0, 6);
@@ -214,8 +216,9 @@ function drawSignal(c: Ctx) {
   const bar = (x: number, y: number, w: number) => { let cx = x; while (cx < x + w) { const bw = 14 + rnd() * 70, bh = 8 + Math.round(rnd() * 3) * 8; ctx.fillRect(cx, y + (24 - bh) / 2 + (rnd() < 0.3 ? 6 : 0), bw, bh); cx += bw + (rnd() < 0.25 ? 10 + rnd() * 30 : 0); } };
   bar(W * 0.58, P + 60, W * 0.3);
   // headline
-  const fs = story ? 196 : sq ? 150 : 172;
+  let fs = story ? 196 : sq ? 150 : 172;
   ctx.font = `700 ${fs}px ${c.serif}`;
+  while (fs > 60 && ctx.measureText(o.stats.title.toUpperCase()).width * 0.95 > W - 2 * P) { fs -= 6; ctx.font = `700 ${fs}px ${c.serif}`; }
   (ctx as unknown as { letterSpacing: string }).letterSpacing = `${-fs * 0.05}px`;
   let y = story ? 300 : sq ? 210 : 250;
   ctx.fillText(o.stats.title.toUpperCase(), P - 6, y); y += fs * 0.84;
@@ -296,7 +299,9 @@ function drawClassic(c: Ctx) {
   if (o.icon) ctx.drawImage(o.icon, P, P, 56, 56);
   ctx.fillStyle = cream; ctx.font = `700 34px ${mono}`; ctx.fillText(BRAND, P + (o.icon ? 76 : 0), P + 42); ctx.font = `500 26px ${mono}`; ctx.fillText(TAG.toLowerCase(), P + (o.icon ? 76 : 0) + ctx.measureText(BRAND).width * 34 / 26 + 18, P + 42); ctx.font = `700 34px ${mono}`;
   const y = P + 56 + 120;
-  ctx.font = `800 120px ${sans}`; ctx.fillStyle = '#fff'; ctx.fillText(o.stats.title, P, y);
+  let tf = 120; ctx.font = `800 ${tf}px ${sans}`;
+  while (tf > 56 && ctx.measureText(o.stats.title).width > W - 2 * P) { tf -= 6; ctx.font = `800 ${tf}px ${sans}`; }
+  ctx.fillStyle = '#fff'; ctx.fillText(o.stats.title, P, y);
   ctx.font = `600 40px ${sans}`; ctx.fillStyle = cream; ctx.fillText(o.stats.when, P, y + 64);
   ctx.font = `600 28px ${mono}`; ctx.fillStyle = cream; ctx.globalAlpha = 0.85;
   ctx.fillText(`LOGGED PRIVATELY · ${MARK}`, P, H - P); ctx.globalAlpha = 1;
@@ -355,6 +360,10 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [line, setLine] = useState('');
   const [edited, setEdited] = useState(false);
   useEffect(() => { if (!edited) setLine(suggestions[0]); }, [suggestions, edited]);
+  const [title, setTitle] = useState('');
+  const [titleEdited, setTitleEdited] = useState(false);
+  useEffect(() => { if (!titleEdited) setTitle(stats.title); }, [stats.title, titleEdited]);
+  const shown = useMemo(() => ({ ...stats, title: title.trim() || stats.title }), [stats, title]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const tiles = stats.tiles.filter((t) => !hidden.has(t.id));
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -366,10 +375,10 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' ? BACKGROUNDS[0].id : bg}.jpg`;
     void Promise.all([loadImg(src), loadImg('/icon.svg').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
-      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, img, icon, dither: bg !== 'photo' || ditherPhoto, stats, tiles, line }));
+      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
     return () => { live = false; };
-  }, [fmt, style, accentHex, bg, photo, ditherPhoto, stats, line, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fmt, style, accentHex, bg, photo, ditherPhoto, shown, line, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const blob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
@@ -394,7 +403,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     try {
       const b = await blob();
       const file = new File([b], fileName(), { type: b.type });
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `${stats.title} with seouk26` });
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `${stats.title} with seouk26`, url: location.origin });
       else { await save(); toast('Image saved. Share it from your photos.'); }
     } catch (e) { if ((e as Error).name !== 'AbortError') toast('Could not share. Try Save image.'); }
     finally { setBusy(false); }
@@ -407,7 +416,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
         <div className={`sh-preview ${fmt}`}>
           <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
             <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>
-          <canvas ref={canvas} role="img" aria-label={`Share card preview: ${stats.title}, ${stats.when}. ${line}. ${tiles.map((t) => `${t.n} ${t.label}`).join(', ') || 'No activity yet'}.`} />
+          <canvas ref={canvas} role="img" aria-label={`Share card preview: ${shown.title}, ${stats.when}. ${line}. ${tiles.map((t) => `${t.n} ${t.label}`).join(', ') || 'No activity yet'}.`} />
         </div>
         <div className="sh-controls">
           <div className="sh-row">
@@ -460,6 +469,11 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
           </div>
 
 
+          <h3 className="sh-h"><label htmlFor="sh-title">Title</label></h3>
+          <div className="sh-line">
+            <input id="sh-title" value={title} maxLength={24} onChange={(e) => { setTitle(e.target.value); setTitleEdited(true); }} />
+            {titleEdited && <button className="icon-btn" aria-label="Reset title" onClick={() => setTitleEdited(false)}><RotateCcw /></button>}
+          </div>
           <h3 className="sh-h"><label htmlFor="sh-line">Line</label></h3>
           <div className="sh-line">
             <input id="sh-line" value={line} maxLength={90} onChange={(e) => { setLine(e.target.value); setEdited(true); }} />
