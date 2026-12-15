@@ -93,7 +93,7 @@ export function Shell({ shareText }: { shareText?: string }) {
   // a new screen starts at the top (the back gesture restores the list it came from via the browser)
   const screenKey = location.hash.split('?')[0];
   useEffect(() => { window.scrollTo(0, 0); }, [screenKey]);
-  useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26`; }, [item, active]);
+  useEffect(() => { document.title = item ? `${noteTitle(item)} · seouk26` : `${NAV.find((n) => n.name === active)?.label ?? ''} · seouk26 — a.journal.loop`; }, [item, active]);
 
   const syncChip = sync === 'syncing' ? <><Loader2 className="spin" /> Syncing</>
     : sync === 'offline' ? <><CloudOff /> Offline · saved here</>

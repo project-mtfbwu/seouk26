@@ -21,6 +21,8 @@ export const BACKGROUNDS = [
   { id: 'two-moons', label: 'Two moons' }, { id: 'launch-coast', label: 'Launch coast' }, { id: 'floating-isles', label: 'Floating isles' },
   { id: 'aurora-observatory', label: 'Aurora observatory' }, { id: 'jungle-domes', label: 'Jungle domes' },
 ];
+const IOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const BRAND = 'SEOUK26', TAG = 'A.JOURNAL.LOOP', MARK = `${BRAND} · ${TAG}`;
 const PX = 4; // one dither pixel = 4×4 card pixels
 
 const imgCache = new Map<string, Promise<HTMLImageElement>>();
@@ -113,7 +115,7 @@ function drawFrame(c: Ctx) {
   const date = shortWhen(o.stats), dw = ctx.measureText(date).width + 72, dh = sq ? 92 : 104;
   ctx.fillStyle = acc; rr(ctx, W - m - dw, H - m - dh, dw, dh, r); ctx.fill();
   ctx.fillStyle = ink; ctx.fillText(date, W - m - dw + 36, H - m - dh / 2 + (sq ? 16 : 18));
-  ctx.fillStyle = acc; drawPixels(ctx, 'SEOUK26', m + sw + 30, H - m - sw - 30 - 7 * 5, 5, 'dot');
+  ctx.fillStyle = acc; drawPixels(ctx, MARK, m + sw + 30, H - m - sw - 30 - 7 * 4, 4, 'dot');
   // centre: the line in big dots, a dash, the numbers in smaller dots
   const L = m + sw + 44, R = W - m - sw - 44, top = m + tabH + 40, bottom = H - m - dh - 30, areaH = bottom - top, maxW = R - L;
   const safe = pixelSafe(o.line);
@@ -196,8 +198,7 @@ function drawHandset(c: Ctx) {
   // print marks under the screen
   const fy = H - (story ? 120 : 64);
   ['#22b8f0', '#ff3ea5', '#ffe600', '#111'].forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(64 + i * 30, fy, 26, 14); });
-  ctx.fillStyle = '#fff'; drawPixels(ctx, 'SEOUK26', W / 2, fy - 6, 4, 'block', 'center');
-  ctx.font = `600 26px ${c.mono}`; ctx.textAlign = 'right'; ctx.fillText('LOGGED PRIVATELY', W - 64, fy + 14); ctx.textAlign = 'left';
+  ctx.fillStyle = '#fff'; drawPixels(ctx, MARK, W - 64, fy - 6, 4, 'block', 'right');
 }
 
 /* ---------- Signal: big serif headline, crosshairs and glitch blocks over the photo ---------- */
@@ -231,7 +232,7 @@ function drawSignal(c: Ctx) {
   // middle captions
   ctx.font = `600 ${sq ? 38 : 44}px ${c.serif}`;
   ctx.fillText(`[${o.stats.range.from.slice(0, 4)}]`, P, y);
-  ctx.font = `700 ${sq ? 38 : 44}px ${c.serif}`; ctx.fillText('SEOUK26', W * 0.36, y);
+  ctx.font = `700 ${sq ? 38 : 44}px ${c.serif}`; ctx.fillText(`${BRAND} — ${TAG}`, P, y + (sq ? 50 : 58));
   ctx.font = `600 ${sq ? 38 : 44}px ${c.serif}`;
   ctx.textAlign = 'right'; ctx.fillText(o.stats.streak > 1 ? `(${o.stats.streak} DAYS IN A ROW)` : '(LOGGED PRIVATELY)', W - P, y); ctx.textAlign = 'left';
   // the line in big pixel blocks at the bottom
@@ -279,7 +280,7 @@ function drawPoster(c: Ctx) {
     ctx.fillStyle = ink; ctx.fillText(wrap(ctx, tileText(t).toUpperCase(), colW - 56, 1)[0], x + 40, y);
   });
   ctx.font = `600 ${sq ? 24 : 28}px ${c.sans}`; ctx.fillText(c.o.stats.when.toUpperCase(), m + 32, footY);
-  ctx.font = `900 ${sq ? 30 : 34}px ${c.heavy}`; ctx.textAlign = 'right'; ctx.fillText('SEOUK26', W - m - 32, footY); ctx.textAlign = 'left';
+  ctx.font = `900 ${sq ? 24 : 28}px ${c.heavy}`; ctx.textAlign = 'right'; ctx.fillText(MARK, W - m - 32, footY); ctx.textAlign = 'left';
 }
 
 /* ---------- Classic: full-bleed picture, shaded, big numbers ---------- */
@@ -293,12 +294,12 @@ function drawClassic(c: Ctx) {
   const { sans, mono } = c, P = 72, cream = c.acc;
   ctx.textBaseline = 'alphabetic'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
   if (o.icon) ctx.drawImage(o.icon, P, P, 56, 56);
-  ctx.fillStyle = cream; ctx.font = `700 34px ${mono}`; ctx.fillText('SEOUK26', P + (o.icon ? 76 : 0), P + 42);
+  ctx.fillStyle = cream; ctx.font = `700 34px ${mono}`; ctx.fillText(BRAND, P + (o.icon ? 76 : 0), P + 42); ctx.font = `500 26px ${mono}`; ctx.fillText(TAG.toLowerCase(), P + (o.icon ? 76 : 0) + ctx.measureText(BRAND).width * 34 / 26 + 18, P + 42); ctx.font = `700 34px ${mono}`;
   const y = P + 56 + 120;
   ctx.font = `800 120px ${sans}`; ctx.fillStyle = '#fff'; ctx.fillText(o.stats.title, P, y);
   ctx.font = `600 40px ${sans}`; ctx.fillStyle = cream; ctx.fillText(o.stats.when, P, y + 64);
   ctx.font = `600 28px ${mono}`; ctx.fillStyle = cream; ctx.globalAlpha = 0.85;
-  ctx.fillText('LOGGED PRIVATELY WITH SEOUK26', P, H - P); ctx.globalAlpha = 1;
+  ctx.fillText(`LOGGED PRIVATELY · ${MARK}`, P, H - P); ctx.globalAlpha = 1;
   const tiles = o.tiles.slice(0, 6);
   const cols = tiles.length <= 2 ? Math.max(1, tiles.length) : tiles.length === 4 ? 2 : 3;
   const rows = Math.ceil(tiles.length / cols);
@@ -358,6 +359,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const tiles = stats.tiles.filter((t) => !hidden.has(t.id));
   const canvas = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
+  const [hold, setHold] = useState<string>();
 
   useEffect(() => {
     let live = true;
@@ -372,8 +374,18 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
 
   const blob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
   const fileName = () => `seouk26-${stats.period === 'today' ? stats.range.from : `week-${stats.range.from}`}.${bg === 'photo' && !ditherPhoto ? 'jpg' : 'png'}`;
+  /** iPhone/iPad Safari saves downloads to Files, not Photos. There, Save goes through the share
+   *  sheet (its "Save Image" puts the card in Photos), or shows the image to press and hold. */
   async function save() {
     const b = await blob();
+    if (IOS) {
+      const file = new File([b], fileName(), { type: b.type });
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return; }
+        catch (e) { if ((e as Error).name === 'AbortError') return; }
+      }
+      setHold(URL.createObjectURL(b)); return;
+    }
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fileName(); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
@@ -469,8 +481,15 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
           <p className="muted small">Only these numbers go on the card. Nothing you wrote or said is shown.</p>
         </div>
       </div>
+      {hold && (
+        <div className="sh-hold" role="dialog" aria-modal="true" aria-label="Save to Photos">
+          <img src={hold} alt="Your share card" />
+          <p>Press and hold the picture, then tap <b>Save to Photos</b>.</p>
+          <button className="btn-primary" onClick={() => { URL.revokeObjectURL(hold); setHold(undefined); }}>Done</button>
+        </div>
+      )}
       <div className="sh-bar">
-        <button className="btn-ghost" onClick={() => void save()}><Download aria-hidden /> Save image</button>
+        <button className="btn-ghost" onClick={() => void save()}><Download aria-hidden /> {IOS ? 'Save to Photos' : 'Save image'}</button>
         <button className="btn-primary" disabled={busy} onClick={() => void share()}><Share2 aria-hidden /> Share</button>
       </div>
     </section>

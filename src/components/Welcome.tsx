@@ -26,7 +26,7 @@ export function Welcome() {
     <main className="welcome">
       <div className="welcome-card">
         <img className="welcome-icon" src="/icon.svg" alt="" width={72} height={72} />
-        <h1>seouk26</h1>
+        <h1>seouk26 <span className="welcome-tag">a.journal.loop</span></h1>
         <p className="welcome-lede">Your private journal: voice notes, video logs, notes, tasks and habits.</p>
         <ul className="welcome-points">
           <li><Lock /> Encrypted on this device. Not even the server can read it.</li>

@@ -77,7 +77,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"
             onClick={() => { if (prompt('Type ERASE to delete everything on the server') === 'ERASE') void eraseAccount(); }} chevron />
         </Group>
-        <p className="ios-foot">seouk26 · end-to-end encrypted · XChaCha20-Poly1305</p>
+        <p className="ios-foot">seouk26 — a.journal.loop · end-to-end encrypted · XChaCha20-Poly1305</p>
       </div>
     </section>
   );

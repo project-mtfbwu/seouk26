@@ -83,6 +83,24 @@ const ok = (m) => console.log('✓', m);
   await p.locator('.ov-share').click();
   await p.waitForFunction(() => /My week/.test(document.querySelector('.share canvas')?.getAttribute('aria-label') || ''));
   ok('Ask → This week → Share opens the week card');
+  // iPhone: Save goes to Photos through the share sheet, or press-and-hold when sharing files isn't available
+  for (const canShare of [true, false]) {
+    const ic = await b.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
+    const ip = await ic.newPage();
+    await ip.addInitScript((cs) => {
+      localStorage.setItem('sk:test', '1'); window.__shared = null;
+      navigator.canShare = () => cs; navigator.share = async (d) => { window.__shared = { n: d.files.length, type: d.files[0].type }; };
+    }, canShare);
+    await ip.goto(URL + '#/share'); await ip.locator('.share canvas').waitFor(); await ip.waitForTimeout(500);
+    await ip.getByRole('button', { name: 'Save to Photos' }).click();
+    if (canShare) { await ip.waitForFunction(() => window.__shared); ok("iPhone: Save to Photos opens the share sheet with the image (its Save Image puts it in Photos)"); }
+    else {
+      await ip.getByRole('dialog', { name: 'Save to Photos' }).getByRole('img', { name: 'Your share card' }).waitFor();
+      await ip.getByRole('button', { name: 'Done' }).click();
+      ok('iPhone without file sharing: shows the card to press and hold → Save to Photos');
+    }
+    await ic.close();
+  }
   if (errors.length) throw new Error('page errors: ' + errors.join('; '));
   console.log('all share card checks passed');
   await b.close();

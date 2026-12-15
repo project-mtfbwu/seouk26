@@ -47,7 +47,7 @@ export function VideoHud({ n, duration, pos, live, state }: { n?: Note; duration
       <div className="hud-tabs"><b>VIDEO LOG</b><span>ENTRY {entry}</span><span>PRIVATE</span><i className={state === 'rec' ? 'on' : ''}>{state === 'rec' ? 'REC' : state === 'play' ? 'PLAY' : 'STBY'}</i></div>
       {state === 'rec' && <div className="hud-rec">● REC</div>}
       <div className="hud-data">
-        <div className="hud-mark"><svg viewBox="0 0 24 24" width="1em" height="1em"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" /></svg><b>seouk26</b><small>PERSONAL LOG</small></div>
+        <div className="hud-mark"><svg viewBox="0 0 24 24" width="1em" height="1em"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" strokeWidth="2" /></svg><b>seouk26</b><small>A.JOURNAL.LOOP</small></div>
         <dl>
           <dt className="x">LOG ENTRY:</dt><dd className="x">{entry}</dd>
           <dt>DATE:</dt><dd>{date(at)}</dd>
