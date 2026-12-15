@@ -1,5 +1,6 @@
 // Worker entry for `npm run deploy:embedded`: same API, static files served from the bundle.
 import { app, scheduled } from './index';
+import { SHARE_FRAME_CSP, SHARE_PAGE, shareHtml } from './share';
 import { ASSETS } from './assets.gen';
 
 const SECURITY: Record<string, string> = {
@@ -21,6 +22,12 @@ export default {
   fetch(req: Request, env: unknown, ctx: ExecutionContext) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) return app.fetch(req, env as never, ctx);
+    const share = url.pathname.match(SHARE_PAGE);
+    if (share && req.method === 'GET') {
+      return shareHtml(env as never, url.origin, share[1], new TextDecoder().decode(bytes('/index.html'))).then((html) => new Response(html, {
+        headers: { ...SECURITY, 'content-security-policy': SHARE_FRAME_CSP, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      }));
+    }
     let path = url.pathname === '/' ? '/index.html' : url.pathname;
     if (!ASSETS[path]) {
       if (/\.[a-z0-9]+$/i.test(path)) return new Response('Not found', { status: 404, headers: SECURITY });

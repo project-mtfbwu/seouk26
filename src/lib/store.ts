@@ -223,7 +223,11 @@ export function mergeMachine(draft: Note, stored: Note | undefined): Note {
   });
   const ai = stored.ai && (!draft.ai || stored.ai.at > draft.ai.at) ? stored.ai : draft.ai;
   if (ai !== draft.ai) changed = true;
-  return changed ? { ...draft, attachments, ai } : draft;
+  // share links are only ever written by the share sheet (machine edits): the stored copy is the truth
+  const sig = (x?: Note['shares']) => (x ?? []).map((l) => l.id).join();
+  const shares = sig(stored.shares) !== sig(draft.shares) ? stored.shares : draft.shares;
+  if (shares !== draft.shares) changed = true;
+  return changed ? { ...draft, attachments, ai, shares } : draft;
 }
 
 /** Apply a machine edit to the newest copy of a note (it may have changed while an AI call ran). */

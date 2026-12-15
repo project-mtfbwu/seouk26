@@ -9,6 +9,7 @@ import {
   AlignLeft, ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, CornerDownRight, List, MoreVertical, Plus, Repeat, Star, Trash2, X,
 } from 'lucide-react';
 import { Header } from './Header';
+import { ShareLinkSheet } from './ShareLinkSheet';
 import { PushDevice } from './HabitReminder';
 import { back, go } from '../lib/router';
 import { createNote, getNote, save } from '../lib/store';
@@ -301,6 +302,7 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
   const lists = useMemo(() => notes.filter((n) => n.kind === 'task' && !n.trashed && !n.archived).sort((a, b) => a.createdAt - b.createdAt), [notes]);
   const [adding, setAdding] = useState(() => { const v = sessionStorage.getItem('sk:tasks-add'); sessionStorage.removeItem('sk:tasks-add'); return !!v; });
   const [naming, setNaming] = useState<null | 'new' | 'rename'>(null);
+  const [linkSheet, setLinkSheet] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [sort, setSortState] = useState<SortMode>(() => (localStorage.getItem(SORT) as SortMode) || 'order');
   const setSort = (s: SortMode) => { localStorage.setItem(SORT, s); setSortState(s); };
@@ -336,6 +338,7 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
           ]} />
           <Menu label="List options" icon={<MoreVertical />} items={[
             { label: 'Rename list', disabled: !list, run: () => setNaming('rename') },
+            { label: 'Share list as link…', disabled: !list, run: () => setLinkSheet(true) },
             { label: `Delete all completed tasks${done.length ? ` (${done.length})` : ''}`, disabled: !done.length, run: () => {
               const undo = snapshot(list!.id); updateTasks(list!.id, (ts) => ts.filter((t) => !t.done && !(t.parentId && ts.find((p) => p.id === t.parentId)?.done)));
               toast(`${done.length} completed deleted`, { label: 'Undo', run: undo });
@@ -393,6 +396,7 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
 
       <button className="tk-fab" onClick={() => setAdding(true)} aria-label="Add a task"><Plus /></button>
       {adding && <AddTaskSheet lists={lists} listId={cur === STARRED ? (lists[0]?.id ?? '') : cur} star={cur === STARRED} onClose={() => setAdding(false)} />}
+      {linkSheet && list && <ShareLinkSheet note={list} onClose={() => setLinkSheet(false)} />}
       {naming && (
         <NameSheet title={naming === 'new' ? 'Create new list' : 'Rename list'} initial={naming === 'rename' && list ? listName(list) : ''}
           onClose={() => setNaming(null)}

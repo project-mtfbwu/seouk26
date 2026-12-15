@@ -79,8 +79,20 @@ export interface Note {
   pinned?: boolean;
   archived?: boolean;
   ai?: Analysis;
+  /** share links made from this entry; the key lives here (encrypted) so any of your devices can copy or revoke them */
+  shares?: ShareLink[];
   createdAt: number;
   updatedAt: number;
+}
+
+/** One public link to a copy of an entry, encrypted under its own key (the part after # in the URL). */
+export interface ShareLink {
+  id: string;
+  /** base64url 32-byte key */
+  key: string;
+  createdAt: number;
+  expiresAt: number | null;
+  preview: boolean;
 }
 
 /** The stored shape: what IndexedDB and D1 hold. */

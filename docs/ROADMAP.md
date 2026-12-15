@@ -93,8 +93,8 @@ Tags keep using `tags[]`; inline `#tags` in the text are derived on read, never 
    (WebAuthn PRF) or a password (Argon2id) before upload, so the server stores only a box it
    cannot open. Trade-off: a lost passkey/password with no saved phrase = journal gone.
    Also: per-user Access rule for invited e-mails; in-app note on what AI sends to Cloudflare.
-2. **Share one entry as a link (X-style).** Not built yet. See the proposal in chat:
-   end-to-end-encrypted link (key in the `#fragment`, server never sees it) by default, plus an
-   opt-in public preview card for chat apps.
+2. ~~**Share one entry as a link (X-style).**~~ Built (Dec 2026): see README "Share links".
+   Later: links on the custom domain once seouk26.com is on Cloudflare; stream long videos
+   in pieces instead of downloading the whole file first.
 3. **Local AI tests behind Access.** `wrangler dev` uses the remote AI binding, which now hits
    Access; needs an Access service token for dev. Until then local runs use `wrangler.noai.jsonc`.

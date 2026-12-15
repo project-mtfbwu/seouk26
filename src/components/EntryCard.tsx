@@ -1,7 +1,9 @@
 import { memo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pin, Lock, MessageSquarePlus, Smile, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import { useLongPress } from '../lib/longPress';
 import { PostMenu } from './PostMenu';
+import { ShareLinkSheet } from './ShareLinkSheet';
 import type { Note } from '../lib/types';
 import { save } from '../lib/store';
 import { ago, noteTitle } from '../lib/format';
@@ -28,6 +30,7 @@ export const EntryCard = memo(function EntryCard({ n, onOpen, threadDown, thread
 }) {
   const done = n.tasks.filter((t) => t.done).length;
   const [menu, setMenu] = useState<{ x: number; y: number; held: boolean } | null>(null);
+  const [linkSheet, setLinkSheet] = useState(false);
   const press = useLongPress((x, y) => setMenu({ x, y, held: true }));
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const toggleStar = (e: React.MouseEvent) => { stop(e); save({ ...n, starred: !n.starred }); };
@@ -87,7 +90,12 @@ export const EntryCard = memo(function EntryCard({ n, onOpen, threadDown, thread
           {!n.trashed && <button onClick={trash} aria-label="Move to trash"><Trash2 /></button>}
         </footer>
       </div>
-      {menu && <PostMenu n={n} at={menu} held={menu.held} onClose={() => setMenu(null)} onOpen={onOpen} />}
+      {menu && <PostMenu n={n} at={menu} held={menu.held} onClose={() => setMenu(null)} onOpen={onOpen} onShareLink={() => setLinkSheet(true)} />}
+      {linkSheet && createPortal(
+        // events from a portal still bubble to the post in React: stop them so the post doesn't open
+        <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+          <ShareLinkSheet note={n} onClose={() => setLinkSheet(false)} />
+        </div>, document.body)}
     </article>
   );
 }, (a, b) => a.n === b.n && a.threadDown === b.threadDown && a.threadUp === b.threadUp && a.compact === b.compact && a.query === b.query);

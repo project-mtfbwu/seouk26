@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, ExternalLink, Pin, PinOff, Star, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, Link2, Pin, PinOff, Star, Trash2 } from 'lucide-react';
 import { itemText } from '../lib/text';
 import { MOODS } from '../lib/calendar';
 import type { Note } from '../lib/types';
@@ -14,7 +14,7 @@ import { toast } from '../lib/ui';
 
 const MOOD_NAME: Record<string, string> = { '😄': 'Great', '🙂': 'Good', '😐': 'Okay', '😕': 'Low', '😢': 'Sad' };
 
-export function PostMenu({ n, at, held, onClose, onOpen }: { n: Note; at: { x: number; y: number }; held: boolean; onClose: () => void; onOpen: () => void }) {
+export function PostMenu({ n, at, held, onClose, onOpen, onShareLink }: { n: Note; at: { x: number; y: number }; held: boolean; onClose: () => void; onOpen: () => void; onShareLink?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   // Opened by holding: the finger is still down and its release can produce a click on whatever
   // is under it. So after a hold, a tap only counts if it began (pointer or key) after the menu opened.
@@ -40,7 +40,7 @@ export function PostMenu({ n, at, held, onClose, onOpen }: { n: Note; at: { x: n
   }, [onClose]);
   // place it by the finger, kept on screen. The reactions go ABOVE the finger (Messenger), so the
   // emoji row is never right under the thumb where the next tap would pick a mood by accident.
-  const W = 300, H = itemText(n) ? 306 : 260;
+  const W = 300, H = (itemText(n) ? 306 : 260) + 46;
   const left = Math.min(Math.max(12, at.x - W / 2), window.innerWidth - W - 12);
   const top = at.y - H - 24 >= 12 ? at.y - H - 24 : Math.min(at.y + 48, window.innerHeight - H - 12);
   const act = (fn: () => void) => () => { if (!ready()) return; fn(); onClose(); };
@@ -62,6 +62,7 @@ export function PostMenu({ n, at, held, onClose, onOpen }: { n: Note; at: { x: n
         <div className="pm-list">
           <button onClick={act(onOpen)}><ExternalLink /> Open</button>
           {itemText(n) && <button onClick={act(() => { void navigator.clipboard?.writeText(itemText(n)).then(() => toast('Text copied'), () => toast('Could not copy')); })}><Copy /> Copy text</button>}
+          {onShareLink && <button onClick={act(onShareLink)}><Link2 /> Share link…</button>}
           <button onClick={act(() => save({ ...n, starred: !n.starred }))}><Star fill={n.starred ? 'currentColor' : 'none'} /> {n.starred ? 'Unstar' : 'Star'}</button>
           <button onClick={act(() => save({ ...n, pinned: !n.pinned }))}>{n.pinned ? <PinOff /> : <Pin />} {n.pinned ? 'Unpin' : 'Pin to top'}</button>
           <button className="danger" onClick={act(() => { save({ ...n, trashed: true }); toast('Moved to trash', { label: 'Undo', run: () => save({ ...n, trashed: false }) }); })}><Trash2 /> Move to trash</button>

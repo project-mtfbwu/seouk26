@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X, Link2 } from 'lucide-react';
 import { addMedia, destroy, getNote, mergeMachine, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
 import { useSavedTags } from '../lib/savedTags';
@@ -8,6 +8,7 @@ import { dayTitle, shortDay } from './Calendar';
 import { Archive, ArchiveRestore, CalendarDays, Folder, FolderInput, Pin, PinOff } from 'lucide-react';
 import { folderPath } from '../lib/groups';
 import { FolderPicker } from './Folders';
+import { ShareLinkSheet } from './ShareLinkSheet';
 import { getState } from '../lib/store';
 const currentFolders = () => getState().folders;
 import type { Attachment, Note } from '../lib/types';
@@ -41,6 +42,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   const [menu, setMenu] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [picker, setPicker] = useState(false);
+  const [linkSheet, setLinkSheet] = useState(false);
   const folders = useStore((st) => st.folders);
   const folderName = draft.folderId ? folderPath(draft.folderId, folders) : '';
   const everyNote = useStore((st) => st.notes);
@@ -117,6 +119,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
                   </>
                 ) : <>
                   <button role="menuitem" onClick={() => update({ pinned: !draft.pinned }, true)}>{draft.pinned ? <PinOff /> : <Pin />} {draft.pinned ? 'Unpin' : 'Pin'}</button>
+                  <button role="menuitem" onClick={() => setLinkSheet(true)}><Link2 /> Share link…</button>
                   <button role="menuitem" onClick={() => setPicker(true)}><FolderInput /> Move to folder…</button>
                   <button role="menuitem" onClick={archive}>{draft.archived ? <ArchiveRestore /> : <Archive />} {draft.archived ? 'Unarchive' : 'Archive'}</button>
                   <button role="menuitem" className="danger" onClick={trash}><Trash2 /> Move to trash</button>
@@ -215,6 +218,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         )}
       </div>
 
+      {linkSheet && <ShareLinkSheet note={draft} onClose={() => setLinkSheet(false)} />}
       {picker && <FolderPicker current={draft.folderId} onClose={() => setPicker(false)}
         onPick={(id) => { setPicker(false); update({ folderId: id }, true); toast(id ? `Moved to ${folderPath(id, currentFolders())}` : 'Removed from folder'); }} />}
       <div className="detail-composer">

@@ -43,6 +43,13 @@ export const api = {
     return new Uint8Array(await (await signed(keys, 'GET', `/api/blobs/${id}`)).arrayBuffer());
   },
   async deleteBlob(keys: Keys, id: string) { await signed(keys, 'DELETE', `/api/blobs/${id}`); },
+  async createShare(keys: Keys, body: unknown) {
+    await signed(keys, 'POST', '/api/shares', utf8ToBytes(JSON.stringify(body)));
+  },
+  async putSharePart(keys: Keys, id: string, part: string, data: Uint8Array) {
+    await signed(keys, 'PUT', `/api/shares/${id}/${part}`, new Blob([data as BlobPart]));
+  },
+  async deleteShare(keys: Keys, id: string) { await signed(keys, 'DELETE', `/api/shares/${id}`); },
   async usage(keys: Keys) {
     return (await signed(keys, 'GET', '/api/usage')).json() as Promise<{ used: number; count: number; quota: number }>;
   },

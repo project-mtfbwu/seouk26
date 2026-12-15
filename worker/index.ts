@@ -3,6 +3,7 @@ import { verifyRequest } from './auth';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
 import { accountRoutes, type AccountEnv } from './account';
+import { eraseShares, SHARE_FRAME_CSP, SHARE_PAGE, shareHtml, shareOwnerRoutes, sharePublicRoutes, sweepShares } from './share';
 
 type Env = {
   DB: D1Database;
@@ -22,11 +23,13 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
 app.get('/health', (c) => c.json({ ok: true }));
 // Sign-in (Cloudflare Access): authenticated by the Access JWT, not the phrase key.
 app.route('/account', accountRoutes);
+// Share-link viewer: public on purpose. It serves ciphertext; the key is only in the link's #fragment.
+app.route('/s', sharePublicRoutes());
 
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
-  if (c.req.path === '/api/health' || c.req.path === '/api/account') return next();
-  const isMediaUpload = c.req.method === 'PUT' && c.req.path.startsWith('/api/blobs/');
+  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path.startsWith('/api/s/')) return next();
+  const isMediaUpload = c.req.method === 'PUT' && (c.req.path.startsWith('/api/blobs/') || c.req.path.startsWith('/api/shares/'));
   let body: Uint8Array = new Uint8Array();
   if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     body = new Uint8Array(await c.req.arrayBuffer());
@@ -127,6 +130,8 @@ app.delete('/blobs/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+app.route('/shares', shareOwnerRoutes());
+
 // Workers AI pass-through (transcribe, analyze, embed, chat). Signed like everything else.
 app.route('/ai', aiRoutes());
 
@@ -143,6 +148,7 @@ app.get('/usage', async (c) => {
 /** Erase the account: every ciphertext row and media object owned by this key. */
 app.delete('/account', async (c) => {
   const pubkey = c.get('pubkey');
+  await eraseShares(c.env, pubkey);
   let cursor: string | undefined;
   do {
     const list = await c.env.MEDIA.list({ prefix: `${pubkey}/`, cursor });
@@ -166,7 +172,27 @@ app.onError((err, c) => {
 
 export { app };
 export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, env, ctx) => {
+  // Expired share links: checked every 10 minutes.
+  if (new Date(_event.scheduledTime).getUTCMinutes() % 10 === 0) ctx.waitUntil(sweepShares(env).then((n) => { if (n) console.log('expired shares removed', n); }));
   if (!env.VAPID_PRIVATE) return;
   ctx.waitUntil(runReminders(env).then((r) => { if (r.sent) console.log('reminders sent', r); }));
 };
-export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    const m = url.pathname.match(SHARE_PAGE);
+    if (m && req.method === 'GET') {
+      const index = await env.ASSETS.fetch(new Request(new URL('/index.html', url)));
+      const html = await shareHtml(env, url.origin, m[1], await index.text());
+      const headers = new Headers(index.headers);
+      headers.set('content-type', 'text/html; charset=utf-8');
+      headers.set('cache-control', 'no-store');
+      headers.set('content-security-policy', SHARE_FRAME_CSP);
+      headers.delete('x-frame-options');
+      headers.delete('content-length');
+      return new Response(html, { headers });
+    }
+    return app.fetch(req, env, ctx);
+  },
+  scheduled,
+} satisfies ExportedHandler<Env>;
