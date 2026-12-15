@@ -1474,3 +1474,8 @@ html.embed, html.embed body { background: transparent; }
 .sv-embed .sv-card { max-width: none; }
 .sv-embed .sv-poster { aspect-ratio: 16 / 9; }
 .sv-embed .sv-foot { text-align: left; padding: 0 var(--space-2); }
+.chat-nums { margin: 8px 0 0; font-size: var(--size-sm); color: var(--fg-muted); }
+.chat-nums summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; width: fit-content; }
+.chat-nums .local { margin-top: 0; }
+.msg.bot .bot-text p { line-height: 1.6; }
+.src-day { align-self: center; font-size: var(--size-sm); color: var(--fg-muted); margin-right: 2px; }

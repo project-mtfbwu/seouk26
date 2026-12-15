@@ -14,7 +14,7 @@ import { counts, dayStatus, dueToday, habitStats } from '../lib/habits';
 import { habitToday, toggleAll, useHabitData } from '../lib/habitStore';
 import { PERIODS, periodLabel, periodRange, type Digest, type Period } from '../lib/overview';
 import { runOverview, setPrefs, useDigest, useOverviewStatus, usePrefs } from '../lib/overviewStore';
-import { relLabel } from '../lib/format';
+import { relLabel, srcLabel } from '../lib/format';
 import type { Note } from '../lib/types';
 import { setDone } from './Tasks';
 import { PushDevice } from './HabitReminder';
@@ -97,7 +97,7 @@ function DigestBody({ d }: { d: Digest }) {
       {d.next && <p className="ov-next"><b>Next</b> {d.next}</p>}
       {d.sources.length > 0 && (
         <div className="sources" aria-label="Sources">
-          {d.sources.map((s) => <button key={s.n} className="src" onClick={() => go({ name: 'item', id: s.id })} title={`Open entry ${s.n}`}><i>{s.n}</i>{s.date.replace(/ \d{4}$/, '')}</button>)}
+          {d.sources.map((s) => <button key={s.n} className="src" onClick={() => go({ name: 'item', id: s.id })} title={`Open entry ${s.n}`}><i>{s.n}</i>{srcLabel(s.date)}</button>)}
         </div>
       )}
     </>

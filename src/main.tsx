@@ -21,13 +21,14 @@ if (!SHARED) void import('./lib/push').then((p) => p.startPushSync());
 
 // Test hook for tests/features.cjs: only when this browser profile opted in.
 if (!SHARED && localStorage.getItem('sk:test') === '1') {
-  void Promise.all([import('./lib/store'), import('./lib/search'), import('./lib/ai'), import('./lib/vec'), import('./lib/habitStore'), import('./lib/habits'), import('./lib/push'), import('./lib/habitAi'), import('./lib/tasks'), import('./lib/overviewStore')]).then(([s, q, ai, v, hs, hl, pu, ha, tk, ov]) => {
+  void Promise.all([import('./lib/store'), import('./lib/search'), import('./lib/ai'), import('./lib/vec'), import('./lib/habitStore'), import('./lib/habits'), import('./lib/push'), import('./lib/habitAi'), import('./lib/tasks'), import('./lib/overviewStore'), import('./lib/ask')]).then(([s, q, ai, v, hs, hl, pu, ha, tk, ov, ak]) => {
     (window as unknown as { __sk: unknown }).__sk = {
       createNote: s.createNote, createFolder: s.createFolder, save: s.save, getState: s.getState, syncNow: s.syncNow, search: q.search,
       addMedia: s.addMedia, setAi: ai.setAi, kick: ai.kick, semantic: v.semantic, refreshIndex: v.refreshIndex, indexSize: v.indexSize,
       habits: { ...hs, ...hl, scheduleFor: pu.scheduleFor, reminderId: pu.reminderId, syncSchedule: pu.syncSchedule, suggestSteps: ha.suggestSteps },
       tasks: tk,
       extraId: ov.extraId,
+      ask: { storyEntries: ak.storyEntries, localAnswer: ak.localAnswer },
     };
   });
 }

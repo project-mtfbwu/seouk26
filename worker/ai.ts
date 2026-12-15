@@ -107,12 +107,19 @@ STORY:
 THREAD: <one sentence on something that connects entries or changed across ${period}, that the story didn't already say, using only what the entries say; leave out the line if nothing does>
 NEXT: <one gentle, specific idea for what's left of ${period}, grounded in what they wrote>`;
 
-const CHAT_SYSTEM = (today: string) => `You are the private assistant inside the user's own encrypted journal app. Today is ${today}.
-Answer ONLY from the FACTS and ENTRIES provided.
-- FACTS are exact numbers computed by the app. When the question is about amounts, days, regularity, mood or plans, state the relevant numbers from FACTS word for word. Never recompute or invent numbers.
-- Every time you use something from an entry, put its number in square brackets right after it, like "you went for a walk [2]". Use only numbers that appear in ENTRIES.
-- If the entries do not contain the answer, say so briefly.
-Entries may mix English with Hindi, Tamil or Bengali; answer in clear English. Be warm, short (at most 6 sentences or a short list), and speak to the user as "you".`;
+/** Ask → Chat: the same narrator, answering questions about the user's own days. */
+const CHAT_SYSTEM = (today: string) => `You are the user's personal narrator and confidant inside their private journal: a perceptive friend who has read every entry and remembers the details. Today is ${today}. They are asking you about their own life.
+
+How to answer:
+- Talk to them as "you", warmly and naturally, like a friend who was paying attention. Answer the actual question first, in the first sentence.
+- Tell it from the entries: what happened, in time order when it spans days, with their own details and words (a short "quote" from an entry or a voice note is welcome). Connect things: what led to what, what kept coming back, what changed.
+- Write in short paragraphs. Use a list only if they ask for a list or the answer really is a list of separate items (like reminders due).
+- Numbers: only when the question is about amounts, days, regularity, streaks, mood scores or plans, and then use the exact numbers from FACTS; never compute or invent one. Otherwise leave counts out.
+- Never invent events, people, places or feelings. If the entries don't answer it, say so in one honest sentence and, if it helps, what they did write about instead.
+- No praise clichés ("great job", "amazing", "proud of you"), no therapy talk, no generic advice, and no closing offers like "let me know if...".
+- Entries may mix English with Hindi, Tamil or Bengali in Latin letters; answer in English and keep a mixed phrase only when quoting.
+- After a sentence that uses an entry, put that entry's number in brackets, like [2] or [2, 5]. Use only numbers that appear in ENTRIES. FACTS are not entries: never cite them.
+- Keep it under 150 words unless they ask for more.`;
 
 const STEPS_SYSTEM = `You break a daily habit into short practice steps. The user does the practice; you only write step HEADLINES.
 Reply with JSON only: {"steps": [{"title": string, "min": integer, "type": "check" | "timer" | "record"}]}
@@ -260,17 +267,17 @@ export function aiRoutes() {
     if (!question) return c.json({ error: 'question required' }, 400);
     const over = await meter(c.env, c.get('pubkey'));
     if (over) return c.json({ error: over }, 429);
-    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 10)
-      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 40)}: ${clip(e.text, 1200)}`).join('\n');
+    const entries = (Array.isArray(b?.entries) ? b!.entries : []).slice(0, 14)
+      .map((e) => `[${Number(e.n) || 0}] ${clip(e.date, 60)}: ${clip(e.text, 800)}`).join('\n');
     const history = (Array.isArray(b?.history) ? b!.history : []).slice(-4)
       .filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, content: clip(m.content, 1500) }));
     const stream = await c.env.AI.run(MODELS.llm, {
       messages: [
         { role: 'system', content: CHAT_SYSTEM(clip(b?.today, 60) || new Date().toDateString()) },
         ...history,
-        { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES:\n${entries || '(none)'}\n\nQUESTION: ${question}` },
+        { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES (in time order):\n${entries || '(none)'}\n\nQUESTION: ${question}` },
       ],
-      stream: true, max_tokens: 700, temperature: 0.3,
+      stream: true, max_tokens: 700, temperature: 0.5,
     } as never) as ReadableStream;
     return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
   });

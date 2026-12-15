@@ -189,9 +189,11 @@ async function addVoice(page, file, mime, duration) {
   t0 = Date.now();
   await page.locator('.ins-card', { hasText: 'To do today' }).getByRole('button', { name: 'Ask about this' }).click();
   await page.waitForURL(/#\/ask\/chat\//);
-  await page.locator('.msg.bot .local li').first().waitFor({ timeout: 1500 });
-  ok(await page.locator('.msg.me').innerText() === 'What did I plan for today?', `F1 "Ask about this" opens Chat with the question, local answer in ${Date.now() - t0} ms`);
+  await page.locator('.msg.bot .thinking, .msg.bot .bot-text').first().waitFor({ timeout: 1500 });
+  ok(await page.locator('.msg.me').innerText() === 'What did I plan for today?', `F1 "Ask about this" opens Chat with the question, answering within ${Date.now() - t0} ms`);
   await page.waitForFunction(() => document.querySelector('.bot-text') && !document.querySelector('.caret'), null, { timeout: 40000 });
+  await page.locator('.chat-nums summary').click();
+  ok(await page.locator('.chat-nums .local li').count() > 0, 'F1b the device numbers are folded under the answer');
 
   await page.getByRole('button', { name: 'New chat' }).click();
   t0 = Date.now();

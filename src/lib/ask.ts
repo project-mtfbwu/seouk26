@@ -124,11 +124,11 @@ const STOP = new Set(['what', 'when', 'where', 'which', 'with', 'about', 'have',
 
 export const SUGGESTIONS = [
   'What did I do this week?',
-  'How regular was I this week?',
-  'How was my mood this week?',
-  'What did I plan for today?',
-  'How consistent were my habits this week?',
+  "What's been on my mind lately?",
+  'When did I feel really good this week?',
   'What was stressing me lately?',
+  'What did I plan for today?',
+  'How regular was I this week?',
 ];
 
 export const today = todayYmd;

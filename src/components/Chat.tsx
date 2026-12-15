@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { getState, save } from '../lib/store';
 import { useAi } from '../lib/ai';
 import { semantic } from '../lib/vec';
-import { localAnswer, pickEntries, SUGGESTIONS, type Snippet } from '../lib/ask';
+import { localAnswer, pickEntries, storyEntries, SUGGESTIONS, type Snippet } from '../lib/ask';
 import { factsText } from '../lib/insights';
 import { parseYmd, today as todayYmd } from '../lib/calendar';
 import { go } from '../lib/router';
@@ -18,7 +18,7 @@ import { newId, type Note } from '../lib/types';
 import { habitFacts } from '../lib/habits';
 import { habitData } from '../lib/habitStore';
 import { useChats, type ChatRow, type SavedMsg } from '../lib/overviewStore';
-import { relLabel } from '../lib/format';
+import { relLabel, srcLabel } from '../lib/format';
 import { toast } from '../lib/ui';
 
 const HABIT_Q = /habit|practi[cs]e|meditat|speaking|routine|stack|streak|workout|exercise/i;
@@ -89,7 +89,11 @@ export function ChatView({ id, q: initialQ }: { id?: string; q?: string }) {
     try {
       const sem = local.intent === 'find' || local.intent === 'mood' || local.intent === 'summary'
         ? await semantic(text, 12).catch(() => []) : [];
-      const entries = pickEntries(all, text, local.intent === 'find' && !/\b(today|yesterday|week|month|days?)\b/i.test(text) ? null : local.range, sem.filter((s) => s.score > 0.35).map((s) => s.id));
+      // "what did I do / how did I feel / how regular": the whole period in time order, like the Overview narrator;
+      // a search-style question: the entries that match it best, from any time.
+      const entries = local.intent === 'summary' || local.intent === 'regular' || (local.intent === 'mood' && /\b(today|yesterday|week|month|days?)\b/i.test(text))
+        ? storyEntries(all, local.range, 14)
+        : pickEntries(all, text, local.intent === 'find' && !/\b(today|yesterday|week|month|days?)\b/i.test(text) ? null : local.range, sem.filter((s) => s.score > 0.35).map((s) => s.id), 12);
       patchLast(() => ({ sources: entries }));
       await api.chat(getState().keys!, {
         question: text,
@@ -115,7 +119,7 @@ export function ChatView({ id, q: initialQ }: { id?: string; q?: string }) {
       <div className="ask-scroll">
         {msgs.length === 0 ? (
           <div className="chat-empty">
-            <div className="chat-hello"><Sparkles aria-hidden /><h2>Ask about your days</h2><p className="muted small">Numbers come from this device. {ai.enabled ? 'Written answers use AI.' : <>Turn on AI in <a href="#/settings">Settings</a> for written answers.</>}</p></div>
+            <div className="chat-hello"><Sparkles aria-hidden /><h2>Ask me about your days</h2><p className="muted small">{ai.enabled ? "I've read your journal. Ask what you did, how you felt, or what's been on your mind." : <>Numbers come from this device. Turn on AI in <a href="#/settings">Settings</a> and I'll read your entries and answer like a friend who remembers.</>}</p></div>
             <div className="chat-sugg" role="list" aria-label="Suggestions">
               {SUGGESTIONS.map((s) => <button role="listitem" key={s} onClick={() => void ask(s)}>{s}</button>)}
             </div>
@@ -144,7 +148,7 @@ export function ChatView({ id, q: initialQ }: { id?: string; q?: string }) {
       <form className="ask-bar" onSubmit={(e) => { e.preventDefault(); void ask(q); }}>
         <div className="ask-input">
           <label className="sr-only" htmlFor="ask-q">Ask a question</label>
-          <input id="ask-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={ai.enabled ? 'Ask about your days, moods, plans…' : 'Ask (numbers only, AI is off)'} enterKeyHint="send" autoComplete="off" />
+          <input id="ask-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={ai.enabled ? 'Ask me anything about your days…' : 'Ask (numbers only, AI is off)'} enterKeyHint="send" autoComplete="off" />
           {busy
             ? <button type="button" className="send" onClick={() => abort.current?.abort()} aria-label="Stop"><Square fill="currentColor" /></button>
             : <button className="send" disabled={!q.trim()} aria-label="Send"><ArrowUp /></button>}
@@ -156,20 +160,39 @@ export function ChatView({ id, q: initialQ }: { id?: string; q?: string }) {
 
 function Answer({ m }: { m: Extract<Msg, { role: 'assistant' }> }) {
   const byN = new Map(m.sources.map((s) => [s.n, s]));
+  // only the entries the answer actually used (it reads up to 14)
+  const usedN = new Set([...m.text.matchAll(/\[([\d,\s\-–]+)\]/g)].flatMap((x) => x[1].split(/,\s*/).flatMap((p) => {
+    const r = /^(\d+)\s*[-–]\s*(\d+)$/.exec(p.trim());
+    return r ? Array.from({ length: Math.max(0, Math.min(20, +r[2] - +r[1]) + 1) }, (_, i) => +r[1] + i) : [Number(p)];
+  })));
+  const cited = m.sources.filter((s) => usedN.has(s.n));
+  // Same day for every source → show just the time, so pills fit several per row.
+  const oneDay = new Set(cited.map((s) => srcLabel(s.date).split(' · ')[0])).size === 1 && cited.length > 1;
   return (
     <div className="msg bot">
-      <div className="bot-head"><Sparkles /> <b>From this device</b></div>
-      <ul className="local">{m.local.map((l, i) => <li key={i}>{l}</li>)}</ul>
-      {m.state === 'local' && <p className="muted small">Turn on AI in <a href="#/settings">Settings</a> for written answers that read your entries.</p>}
+      {m.state === 'local' || (m.state === 'error' && !m.text) ? (
+        <>
+          <div className="bot-head"><Sparkles /> <b>From this device</b></div>
+          <ul className="local">{m.local.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          {m.state === 'local' && <p className="muted small">Turn on AI in <a href="#/settings">Settings</a> for answers that read your entries.</p>}
+        </>
+      ) : null}
       {m.state === 'thinking' && <p className="thinking"><Loader2 className="spin" /> Reading your entries…</p>}
       {m.text && <div className="bot-text" aria-live="polite">{render(m.text, byN)}{m.state === 'streaming' && <span className="caret" />}</div>}
       {m.state === 'error' && <p className="danger small">Couldn't get a written answer: {m.error}</p>}
-      {m.sources.length > 0 && (m.state === 'done' || m.state === 'streaming') && (
+      {cited.length > 0 && (m.state === 'done' || m.state === 'streaming') && (
         <div className="sources" aria-label="Sources">
-          {m.sources.map((s) => <button key={s.n} className="src" onClick={() => go({ name: 'item', id: s.id })} title={s.text}><i>{s.n}</i>{s.date.replace(/ \d{4}$/, '')}</button>)}
+          {oneDay && <span className="src-day">{srcLabel(cited[0].date).split(' · ')[0]}</span>}
+          {cited.map((s) => <button key={s.n} className="src" onClick={() => go({ name: 'item', id: s.id })} title={`${srcLabel(s.date)} — ${s.text}`}><i>{s.n}</i>{oneDay ? srcLabel(s.date).split(' · ')[1] ?? srcLabel(s.date) : srcLabel(s.date)}</button>)}
         </div>
       )}
-      <p className="ai-note">AI can be wrong. Numbers come from your data; the wording is AI.</p>
+      {m.state === 'done' && m.text && m.local.length > 0 && (
+        <details className="chat-nums">
+          <summary>Numbers from this device</summary>
+          <ul className="local">{m.local.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </details>
+      )}
+      {m.state !== 'local' && <p className="ai-note">Told from your entries by AI, which can be wrong. Tap a source to see the entry.</p>}
     </div>
   );
 }
@@ -181,6 +204,11 @@ function render(text: string, byN: Map<number, Snippet>) {
     const c = /^\[(\d+(?:,\s*\d+)*)\]$/.exec(part);
     if (c) return <Cites key={k + i} ns={c[1].split(/,\s*/).map(Number)} byN={byN} />;
     return part;
+  });
+  // "[1-7]" / "[2–4]" → "[1, 2, …, 7]" so ranges become source chips too
+  text = text.replace(/\[(\d+)\s*[-–]\s*(\d+)\]/g, (_m, a: string, b: string) => {
+    const lo = Number(a), hi = Number(b);
+    return hi > lo && hi - lo <= 20 ? `[${Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).join(', ')}]` : `[${a}]`;
   });
   text = text.replace(/\](\s*)\[(?=\d)/g, ', ').replace(/\[(\d+(?:,\s*\d+)*)\]/g, (_m, g: string) => `[${[...new Set(g.split(/,\s*/))].join(', ')}]`);
   const blocks = text.trim().split(/\n{2,}/);
@@ -201,9 +229,7 @@ function Cites({ ns, byN }: { ns: number[]; byN: Map<number, Snippet> }) {
     parts.push(j > i + 1 ? `${valid[i]}–${valid[j]}` : j === i + 1 ? `${valid[i]}, ${valid[j]}` : `${valid[i]}`);
     i = j;
   }
-  const first = byN.get(valid[0])!;
-  return (
-    <button className="cite" onClick={() => go({ name: 'item', id: first.id })} aria-label={`Source${valid.length > 1 ? 's' : ''} ${parts.join(', ')}: ${first.date}`}>{parts.join(', ')}</button>
-  );
+  // a quiet marker in the text; the full-size buttons to open each entry are in the Sources row below
+  return <sup className="cite-n" aria-label={`source${valid.length > 1 ? 's' : ''} ${parts.join(', ')}`}>{parts.join(', ')}</sup>;
 }
 

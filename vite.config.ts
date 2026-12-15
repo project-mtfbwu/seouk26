@@ -5,5 +5,6 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
-  build: { target: 'es2022' },
+  // Fonts are always separate files: the CSP allows font-src 'self' only, so an inlined data: font would be blocked.
+  build: { target: 'es2022', assetsInlineLimit: (file: string) => (/\.woff2?$/.test(file) ? false : undefined) },
 });

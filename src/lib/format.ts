@@ -41,3 +41,6 @@ export function ago(t: number) {
     ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
     : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+/** "Tue 15 Dec, 06:26 · voice note" → "Tue 15 Dec · 06:26"; older labels lose the year. */
+export const srcLabel = (d: string) => d.replace(/ \d{4}$/, '').replace(/, (\d\d:\d\d) · .*$/, ' · $1');
