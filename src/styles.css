@@ -1346,3 +1346,40 @@ html.media-fs-open, html.media-fs-open body { overflow: hidden; }
 .backup-nudge p { margin: 0; flex: 1; line-height: 1.35; }
 .backup-nudge .pill-btn { min-height: 44px; flex: none; }
 .phrase-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 14px 14px; }
+
+/* ---------- Share card ---------- */
+.share .sh-body { display: grid; gap: 18px; padding: 12px 16px 120px; }
+.sh-preview { justify-self: center; width: min(100%, 360px); }
+.sh-preview canvas { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.25); background: #111; }
+.sh-preview.story { width: min(100%, 300px); }
+.sh-controls { display: grid; gap: 10px; min-width: 0; }
+.sh-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.share .seg button { min-height: 44px; }
+.sh-h { margin: 8px 0 0; font-size: var(--size-sm); color: var(--fg-muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.sh-bgs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: none; }
+.sh-bgs::-webkit-scrollbar { display: none; }
+.sh-bgs > * { flex: none; width: 64px; height: 64px; padding: 0; border-radius: 12px; overflow: hidden; border: 2px solid transparent; background: var(--bg-chip); display: grid; place-items: center; cursor: pointer; color: var(--fg-muted); }
+.sh-bgs > .on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg-app) inset; }
+.sh-bgs img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.sh-bgs svg { width: 24px; height: 24px; }
+.sh-bgs > *:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sh-line { display: flex; gap: 8px; align-items: center; }
+.sh-line input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--border-hairline); border-radius: 12px; background: var(--bg-input); color: var(--fg-default); font: inherit; }
+.sh-line .icon-btn { width: 44px; height: 44px; }
+.share .chips { padding: 0; flex-wrap: wrap; overflow: visible; }
+.share .chips button { height: auto; min-height: 44px; padding: 6px 14px; text-align: left; }
+.share .chips button.on { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); color: var(--fg-default); }
+.sh-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-app); border-top: 1px solid var(--border-hairline); }
+.sh-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.sh-bar svg { width: 18px; height: 18px; }
+@media (min-width: 900px) { .sh-bar { position: sticky; left: auto; right: auto; } }
+@media (max-width: 899px) { .share ~ .tabbar, body:has(.view.share) .tabbar { display: none; } }
+.ov-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ov-share { min-height: 44px; }
+.ov-share svg { width: 16px; height: 16px; }
+.hdr-share { width: 44px; height: 44px; }
+.sh-accents { display: flex; gap: 6px; flex-wrap: wrap; }
+.sh-accents button { width: 44px; height: 44px; padding: 0; border: 0; background: none; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.sh-accents button::before { content: ''; width: 32px; height: 32px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+.sh-accents button.on::before { box-shadow: 0 0 0 3px var(--bg-app), 0 0 0 5px var(--accent); }
+.sh-accents button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

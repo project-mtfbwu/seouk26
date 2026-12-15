@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react';
-import { BookOpen, Captions, CaptionsOff, KeyRound, Pin } from 'lucide-react';
+import { BookOpen, Captions, CaptionsOff, KeyRound, Pin, Share2 } from 'lucide-react';
 import { usePhraseSaved } from '../lib/backup';
 import { addMedia, createNote, useStore } from '../lib/store';
 import { setAi, useAi } from '../lib/ai';
@@ -31,7 +31,7 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
   const { shown, sentinel } = useIncremental(timeline, 20);
   return (
     <section className="view feed">
-      <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<TranscriptToggle />} />
+      <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<><button className="icon-btn hdr-share" aria-label="Share my day" onClick={() => go({ name: 'share' })}><Share2 /></button><TranscriptToggle /></>} />
       <BackupNudge has={entries.length > 0} />
       <div className="feed-composer">
         <Composer

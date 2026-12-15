@@ -1,3 +1,4 @@
+import { ShareCardView } from './ShareCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
@@ -127,6 +128,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'habit-edit' && <HabitEditor id={route.id} />}
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
+        {route.name === 'share' && <ShareCardView key={route.period} period={route.period} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
         {route.name === 'folder' && <FolderView notes={notes} id={route.id} />}
         {route.name === 'calendar' && <CalendarView notes={notes} view={route.view} day={route.day} />}

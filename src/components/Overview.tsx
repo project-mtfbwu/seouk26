@@ -5,7 +5,7 @@
  * numbers counted on this device. Every section has "Ask about this →".
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Loader2, RefreshCw, Sparkles, Sun } from 'lucide-react';
+import { ArrowRight, Check, Loader2, RefreshCw, Share2, Sparkles, Sun } from 'lucide-react';
 import { useAi } from '../lib/ai';
 import { go } from '../lib/router';
 import { heatmap, moodSeries, moodWord, report, streaks, todayPlan } from '../lib/insights';
@@ -34,8 +34,11 @@ export function Overview({ notes }: { notes: Note[] }) {
   const range = periodRange(period, today);
   return (
     <div className="ov">
-      <div className="seg ov-seg" role="group" aria-label="Period">
-        {PERIODS.map((p) => <button key={p.id} className={p.id === period ? 'on' : ''} aria-pressed={p.id === period} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
+      <div className="ov-top">
+        <div className="seg ov-seg" role="group" aria-label="Period">
+          {PERIODS.map((p) => <button key={p.id} className={p.id === period ? 'on' : ''} aria-pressed={p.id === period} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
+        </div>
+        <button className="pill-btn ov-share" onClick={() => go({ name: 'share', period: period === 'today' ? 'today' : 'week' })}><Share2 aria-hidden /> Share</button>
       </div>
       <Summary period={period} rangeText={periodLabel(range)} />
       {period === 'today' && <TodayList notes={notes} today={today} />}

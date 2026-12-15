@@ -86,6 +86,12 @@ const SCREENS = [
     await p.locator('.phrase-actions').scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
     total += (await uxCheck(p, `recovery phrase (${scheme})`, { primary: ['.phrase-actions .btn-primary'] })).length;
     await p.screenshot({ path: `${OUT}/${scheme}-phrase.png` });
+    // share card: every style
+    await p.evaluate(() => { location.hash = '#/share'; }); await p.locator('.share canvas').waitFor();
+    for (const st of ['Frame', 'Handset', 'Signal', 'Poster', 'Classic']) {
+      await p.getByRole('radio', { name: st }).click(); await p.waitForTimeout(500);
+      if (st === 'Frame' || st === 'Signal') { total += (await uxCheck(p, `share card ${st} (${scheme})`, { primary: ['.sh-bar .btn-primary'] })).length; await p.screenshot({ path: `${OUT}/${scheme}-share-${st}.png` }); }
+    }
     // camera with the live video-log overlay, then the saved video post with it
     await p.evaluate(() => { location.hash = '#/'; });
     await p.locator('.feed-composer').getByLabel('Record a video journal').click();

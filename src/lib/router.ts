@@ -16,7 +16,8 @@ export type Route =
   | { name: 'tags' }
   | { name: 'calendar'; view?: 'month' | 'upcoming' | 'year'; day?: string }
   | { name: 'tag'; tag: string }
-  | { name: 'item'; id: string };
+  | { name: 'item'; id: string }
+  | { name: 'share'; period?: 'today' | 'week' };
 
 export function parse(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
@@ -37,6 +38,7 @@ export function parse(hash: string): Route {
     case 'calendar': return { name: 'calendar', view: (b as 'upcoming' | 'year') || 'month', day: q.get('d') ?? undefined };
     case 'tag': return b ? { name: 'tag', tag: decodeURIComponent(b) } : { name: 'tags' };
     case 'item': return b ? { name: 'item', id: b } : { name: 'journal' };
+    case 'share': return { name: 'share', period: b === 'week' ? 'week' : 'today' };
     default: return { name: 'journal', filter: (b as 'text' | 'voice' | 'video') || 'all' };
   }
 }
@@ -47,6 +49,7 @@ export function href(r: Route): string {
     case 'notes': return `#/notes${r.filter && r.filter !== 'all' ? `/${r.filter}` : ''}`;
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
+    case 'share': return `#/share${r.period === 'week' ? '/week' : ''}`;
     case 'ask': return `#/ask${r.view === 'chat' ? `/chat${r.id ? `/${r.id}` : ''}` : ''}${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'tasks': return `#/tasks${r.list ? `/${r.list}` : ''}`;
     case 'task': return `#/task/${r.list}/${r.id}`;

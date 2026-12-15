@@ -60,6 +60,8 @@ Each feature copies the interaction design of the app that does it best. See [do
 - **Big vaults.** Lists load as you scroll; search stays under 10 ms per keystroke with 2,000 items.
 - **PWA.** Installable, with an offline app shell (service worker), offline editing synced later, home-screen shortcuts, a Web Share Target (share text into the journal), and iOS home-screen support.
 
+- **Share card:** a picture of your day or week for Stories and posts, with counts only (video logs, voice notes, entries, notes, tasks, habit check-ins, minutes recorded) plus a motivation line from your streak. Five styles: Frame (dot-matrix), Handset (old phone screen), Signal (serif and glitch), Poster (hashtag block) and Classic. Choose a colour and one of 8 dithered retro-futurist landscapes, made with FLUX.1 schnell on Workers AI, or your own photo. Everything is drawn on the device; nothing is uploaded, and nothing you wrote or said appears on the card.
+
 ## What Cloudflare stores
 
 D1, one row per item:
