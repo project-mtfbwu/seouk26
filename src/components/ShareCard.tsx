@@ -1,14 +1,13 @@
 /**
  * Strava-style share card for the day or week: highlight counts on a retro-futurist dithered
- * landscape, your own photo, or one of your video logs (shared as a video, Strava/Instagram
- * style). Only numbers go on the card, never what you wrote or said, and the photo or video you
+ * landscape, your own photo, or a clip from your own videos (up to 15 s, trimmed WhatsApp-Status
+ * style, shared as a video). Only numbers go on the card, never what you wrote or said, and the photo or video you
  * pick never leaves the device: the video card is drawn and recorded right here, in the browser.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
-import { mediaUrl, useStore } from '../lib/store';
-import { dayOf } from '../lib/insights';
-import type { Attachment, Note } from '../lib/types';
+import { useStore } from '../lib/store';
+import { VideoTrim, videoDuration } from './VideoTrim';
 import { useHabitData } from '../lib/habitStore';
 import { ditherPixels, lines, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
 import { today as todayYmd } from '../lib/calendar';
@@ -376,15 +375,16 @@ const waitFor = (v: HTMLVideoElement, ev: string) => new Promise<void>((res, rej
   v.addEventListener(ev, () => res(), { once: true }); v.addEventListener('error', () => rej(new Error('video')), { once: true });
 });
 
-/** Records the card over `src` (from the start, up to `seconds`), returning an MP4 where the browser can make one. */
-async function recordCard(canvas: HTMLCanvasElement, src: string, seconds: number, sound: boolean, draw: (v: HTMLVideoElement) => void,
+/** Records the card over `src` from `start` to `end` seconds, returning an MP4 where the browser can make one. */
+async function recordCard(canvas: HTMLCanvasElement, src: string, start: number, end: number, sound: boolean, draw: (v: HTMLVideoElement) => void,
   onProgress: (t: number) => void, signal: { cancelled: boolean }): Promise<Blob> {
   const mimeType = videoMime();
   const v = hiddenVideo(src, !sound);
   let ac: AudioContext | undefined;
   try {
     if (v.readyState < 2) await waitFor(v, 'loadeddata');
-    const total = Math.max(1, Math.min(MAX_S, seconds, Number.isFinite(v.duration) ? v.duration : MAX_S));
+    v.currentTime = start;
+    await waitFor(v, 'seeked');
     draw(v);
     const stream = canvas.captureStream(30);
     if (sound) {
@@ -397,13 +397,12 @@ async function recordCard(canvas: HTMLCanvasElement, src: string, seconds: numbe
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise<void>((res) => { rec.onstop = () => res(); });
-    v.currentTime = 0;
     await v.play();
     rec.start(250);
     await new Promise<void>((res) => {
       const step = () => {
-        if (signal.cancelled || v.ended || v.currentTime >= total) { res(); return; }
-        draw(v); onProgress(Math.min(total, v.currentTime));
+        if (signal.cancelled || v.ended || v.currentTime >= end) { res(); return; }
+        draw(v); onProgress(Math.max(0, Math.min(end - start, v.currentTime - start)));
         if ('requestVideoFrameCallback' in v) (v as HTMLVideoElement & { requestVideoFrameCallback(cb: () => void): number }).requestVideoFrameCallback(step);
         else requestAnimationFrame(step);
       };
@@ -417,8 +416,6 @@ async function recordCard(canvas: HTMLCanvasElement, src: string, seconds: numbe
   } finally { dropVideo(v); void ac?.close(); }
 }
 
-const IN_RANGE = (n: Note, from: string, to: string) => { const d = dayOf(n); return !n.trashed && d >= from && d <= to; };
-
 export function ShareCardView({ period: initial = 'today' }: { period?: SharePeriod }) {
   const notes = useStore((s) => s.notes);
   const { habits, marksOf } = useHabitData();
@@ -431,40 +428,34 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [photo, setPhoto] = useState<string>();
   const [ditherPhoto, setDitherPhoto] = useState(false);
   const [srcTab, setSrcTab] = useState<'land' | 'photo' | 'video'>('land');
-  // video background: one of your video logs, or a video you pick; it never leaves the device
-  const [vid, setVid] = useState<{ url: string; own: boolean; key: string; seconds: number }>();
+  // video background: a clip from a video you pick (at most MAX_S seconds); it never leaves the device
+  const [vid, setVid] = useState<{ url: string; key: string; duration: number }>();
+  const [clip, setClip] = useState<[number, number]>([0, MAX_S]);
+  const clipRef = useRef(clip); clipRef.current = clip;
+  const [playhead, setPlayhead] = useState<number>();
   const [sound, setSound] = useState(false);
-  const [loadingVid, setLoadingVid] = useState<string>();
   const [rec, setRec] = useState<{ t: number; total: number }>();
   const recSignal = useRef<{ cancelled: boolean } | undefined>(undefined);
   const made = useRef<{ sig: string; blob: Blob } | undefined>(undefined);
   const preview = useRef<HTMLVideoElement | null>(null);
   const isVideo = bg === 'video' && !!vid;
   const videoOk = useMemo(canMakeVideo, []);
-  async function pickLog(a: Attachment) {
-    setLoadingVid(a.blobId);
-    try {
-      const url = await mediaUrl(a);
-      setVid((old) => { if (old?.own) URL.revokeObjectURL(old.url); return { url, own: false, key: a.blobId, seconds: a.duration || MAX_S }; });
-      setBg('video');
-    } catch { toast('Could not open that video'); }
-    finally { setLoadingVid(undefined); }
-  }
-  function pickVideo(e: React.ChangeEvent<HTMLInputElement>) {
+  async function pickVideo(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
-    setVid((old) => { if (old?.own) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(f), own: true, key: `${f.name}:${f.size}:${f.lastModified}`, seconds: MAX_S }; });
+    const url = URL.createObjectURL(f);
+    const duration = await videoDuration(url).catch(() => 0);
+    if (!duration) { URL.revokeObjectURL(url); toast("Couldn't open that video. Try another one."); return; }
+    setVid((old) => { if (old) URL.revokeObjectURL(old.url); return { url, key: `${f.name}:${f.size}:${f.lastModified}`, duration }; });
+    setClip([0, Math.round(Math.min(duration, MAX_S) * 10) / 10]); // longer videos start as their first 15 s
     setBg('video'); setSrcTab('video');
   }
-  useEffect(() => () => { if (vid?.own) URL.revokeObjectURL(vid.url); }, [vid]);
+  useEffect(() => () => { if (vid) URL.revokeObjectURL(vid.url); }, [vid]);
   function pick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; if (!f) return;
     if (photo) URL.revokeObjectURL(photo);
     setPhoto(URL.createObjectURL(f)); setBg('photo'); setSrcTab('photo'); e.target.value = '';
   }
   const stats = useMemo(() => shareStats(notes, habits, marksOf, period, todayYmd()), [notes, habits, marksOf, period]);
-  const logs = useMemo(() => notes.filter((n) => IN_RANGE(n, stats.range.from, stats.range.to))
-    .flatMap((n) => n.attachments.filter((a) => a.kind === 'video').map((a) => ({ n, a })))
-    .sort((x, y) => y.n.createdAt - x.n.createdAt).slice(0, 12), [notes, stats.range.from, stats.range.to]);
   const suggestions = useMemo(() => lines(stats), [stats]);
   const [line, setLine] = useState('');
   const [edited, setEdited] = useState(false);
@@ -487,13 +478,21 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
     if (!isVideo || !vid) return;
-    const v = hiddenVideo(vid.url, true); v.loop = true; preview.current = v;
+    const v = hiddenVideo(vid.url, true); preview.current = v;
+    v.currentTime = clipRef.current[0];
     void v.play().catch(() => undefined);
     let raf = 0, last = 0;
-    const tick = (t: number) => { raf = requestAnimationFrame(tick); if (recSignal.current || t - last < 32) return; last = t; drawVideo(v); };
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick);
+      if (recSignal.current || t - last < 32) return; last = t;
+      const [a, b] = clipRef.current; // loop the chosen part only
+      if (v.currentTime >= b || v.currentTime < a - 0.25 || v.ended) { v.currentTime = a; if (v.paused) void v.play().catch(() => undefined); }
+      drawVideo(v); setPlayhead(v.currentTime);
+    };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); dropVideo(v); preview.current = null; };
   }, [isVideo, vid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const v = preview.current; if (v && !recSignal.current) v.currentTime = clip[0]; }, [clip[0]]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (isVideo) return;
     let live = true;
@@ -509,14 +508,14 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const imageBlob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
   /** The video is made once per look: Save then Share reuses it. */
   async function videoBlob() {
-    const sig = JSON.stringify([vid!.key, sound, optsRef.current, icon ? 1 : 0]);
+    const sig = JSON.stringify([vid!.key, clip, sound, optsRef.current, icon ? 1 : 0]);
     if (made.current?.sig === sig) return made.current.blob;
-    const total = Math.min(MAX_S, vid!.seconds);
+    const total = Math.round((clip[1] - clip[0]) * 10) / 10;
     const signal = { cancelled: false }; recSignal.current = signal;
     preview.current?.pause();
     setRec({ t: 0, total });
     try {
-      const b = await recordCard(canvas.current!, vid!.url, vid!.seconds, sound, drawVideo, (t) => setRec({ t, total }), signal);
+      const b = await recordCard(canvas.current!, vid!.url, clip[0], clip[1], sound, drawVideo, (t) => setRec({ t, total }), signal);
       made.current = { sig, blob: b };
       return b;
     } finally { recSignal.current = undefined; setRec(undefined); void preview.current?.play().catch(() => undefined); }
@@ -559,8 +558,11 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
       <Header title="Share" onBack={() => back({ name: 'journal' })} />
       <div className="sh-body">
         <div className={`sh-preview ${fmt}`}>
-          {!rec && <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
-            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>}
+          {!rec && (srcTab === 'video'
+            ? <label className="sh-quick-photo"><Film aria-hidden /> <span>{vid ? 'Change video' : 'Use my video'}</span>
+              <input type="file" accept="video/*" className="sr-only" onChange={(e) => void pickVideo(e)} /></label>
+            : <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>)}
           <canvas ref={canvas} role="img" aria-label={`Share card preview: ${shown.title}, ${stats.when}. ${line}. ${tiles.map((t) => `${t.n} ${t.label}`).join(', ') || 'No activity yet'}.`} />
         </div>
         <div className="sh-controls">
@@ -579,32 +581,18 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
             {videoOk && <button role="tab" aria-selected={srcTab === 'video'} className={srcTab === 'video' ? 'on' : ''} onClick={() => setSrcTab('video')}><Film aria-hidden /> Video</button>}
           </div>
           {srcTab === 'video' ? <>
-            {logs.length > 0 ? <>
-              <h3 className="sh-h" id="sh-logs-h">Your video logs {stats.period === 'today' ? 'today' : 'this week'}</h3>
-              <div className="sh-bgs sh-logs" role="radiogroup" aria-labelledby="sh-logs-h">
-                {logs.map(({ n, a }) => {
-                  const on = isVideo && vid?.key === a.blobId;
-                  const when = new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-                  return (
-                    <button key={a.blobId} role="radio" aria-checked={on} aria-label={`Video log, ${when}, ${Math.round(a.duration)} seconds`} className={on ? 'on' : ''}
-                      disabled={!!loadingVid} onClick={() => void pickLog(a)}>
-                      {a.thumb ? <img src={a.thumb} alt="" /> : <Film aria-hidden />}
-                      <span className="sh-log-d">{loadingVid === a.blobId ? '…' : `${Math.round(a.duration)}s`}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </> : <p className="muted small">No video logs {stats.period === 'today' ? 'today' : 'this week'} yet. Pick one from your phone instead.</p>}
             <div className="sh-photo-pick">
-              {vid?.own && <button className={`sh-photo-thumb${isVideo ? ' on' : ''}`} aria-label="Use my video" aria-pressed={isVideo} onClick={() => setBg('video')}><Film aria-hidden /></button>}
-              <label className="sh-photo btn-ghost"><Film aria-hidden /> {vid?.own ? 'Change video' : 'Choose a video'}
-                <input type="file" accept="video/*" className="sr-only" onChange={pickVideo} /></label>
+              {vid && !isVideo && <button className="btn-ghost" onClick={() => setBg('video')}><Film aria-hidden /> Use my video</button>}
+              <label className="sh-photo btn-ghost"><Film aria-hidden /> {vid ? 'Change video' : 'Choose a video'}
+                <input type="file" accept="video/*" className="sr-only" onChange={(e) => void pickVideo(e)} /></label>
             </div>
             {vid && <>
+              <VideoTrim url={vid.url} duration={vid.duration} start={clip[0]} end={clip[1]} max={MAX_S} playhead={playhead}
+                onChange={(a, b) => setClip([a, b])} />
               <label className="switch-row"><input type="checkbox" checked={ditherPhoto} onChange={(e) => setDitherPhoto(e.target.checked)} /> Retro dither the video</label>
               <label className="switch-row"><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> {sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} Include sound</label>
             </>}
-            <p className="muted small">{sound ? 'Your voice will be in the video. ' : ''}The first {MAX_S} seconds become the card, made on this device. Nothing is uploaded.</p>
+            <p className="muted small">{vid ? `${sound ? 'Your voice will be in the video. ' : ''}Drag the frame to choose the part you want, or drag its edges to make it shorter (up to ${MAX_S} s).` : `Pick a video from your phone. Up to ${MAX_S} seconds of it go on the card; longer videos are trimmed, and you choose which part.`} Made on this device; nothing is uploaded.</p>
           </> : srcTab === 'land' ? <>
             <div className="sh-bgs" role="radiogroup" aria-label="Landscape">
               {BACKGROUNDS.map((b) => (
