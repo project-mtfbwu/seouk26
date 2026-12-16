@@ -1479,3 +1479,15 @@ html.embed, html.embed body { background: transparent; }
 .chat-nums .local { margin-top: 0; }
 .msg.bot .bot-text p { line-height: 1.6; }
 .src-day { align-self: center; font-size: var(--size-sm); color: var(--fg-muted); margin-right: 2px; }
+/* share card: video */
+.sh-src.three { grid-template-columns: repeat(3, 1fr); }
+.sh-src.three button { gap: 6px; }
+.sh-bar.sh-rec { grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; }
+.sh-rec-t { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.sh-rec progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: var(--accent); }
+.sh-rec .btn-ghost { min-height: 44px; }
+.sh-logs button { position: relative; display: grid; place-items: center; }
+.sh-logs button svg { width: 22px; height: 22px; color: var(--fg-muted); }
+.sh-log-d { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; font-size: 11px; font-weight: 600; }
+.sh-photo-thumb svg { width: 22px; height: 22px; }
+.switch-row svg { width: 16px; height: 16px; vertical-align: -3px; }

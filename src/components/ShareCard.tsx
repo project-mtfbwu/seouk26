@@ -1,11 +1,14 @@
 /**
  * Strava-style share card for the day or week: highlight counts on a retro-futurist dithered
- * landscape (or your own photo), shared as an image. Only numbers go on the card, never what
- * you wrote or said, and the photo you pick never leaves the device.
+ * landscape, your own photo, or one of your video logs (shared as a video, Strava/Instagram
+ * style). Only numbers go on the card, never what you wrote or said, and the photo or video you
+ * pick never leaves the device: the video card is drawn and recorded right here, in the browser.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, ImagePlus, Mountain, RotateCcw, Share2, Shuffle } from 'lucide-react';
-import { useStore } from '../lib/store';
+import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
+import { mediaUrl, useStore } from '../lib/store';
+import { dayOf } from '../lib/insights';
+import type { Attachment, Note } from '../lib/types';
 import { useHabitData } from '../lib/habitStore';
 import { ditherPixels, lines, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
 import { today as todayYmd } from '../lib/calendar';
@@ -24,6 +27,14 @@ export const BACKGROUNDS = [
 const IOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const BRAND = 'SEOUK26', TAG = 'A.JOURNAL.LOOP', MARK = `${BRAND} · ${TAG}`;
 const PX = 4; // one dither pixel = 4×4 card pixels
+/** Reused offscreen canvases: a video card redraws every frame, so don't make new ones each time. */
+const scratchCv = new Map<string, HTMLCanvasElement>();
+function scratch(id: string, w: number, h: number) {
+  let c = scratchCv.get(id);
+  if (!c) { c = document.createElement('canvas'); scratchCv.set(id, c); }
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return c;
+}
 
 const imgCache = new Map<string, Promise<HTMLImageElement>>();
 function loadImg(src: string) {
@@ -34,8 +45,11 @@ function loadImg(src: string) {
   }
   return p;
 }
-function cover(ctx: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, w: number, h: number) {
-  const s = Math.max(w / img.width, h / img.height), dw = img.width * s, dh = img.height * s;
+type Source = HTMLImageElement | HTMLVideoElement;
+const sizeOf = (img: Source) => (img instanceof HTMLVideoElement ? { w: img.videoWidth || 1, h: img.videoHeight || 1 } : { w: img.width, h: img.height });
+function cover(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number) {
+  const { w: iw, h: ih } = sizeOf(img);
+  const s = Math.max(w / iw, h / ih), dw = iw * s, dh = ih * s;
   ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
 }
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, lines = 2): string[] {
@@ -62,7 +76,7 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { fmt: Format; style?: Style; accent?: string; img: HTMLImageElement; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Opts { fmt: Format; style?: Style; accent?: string; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
 interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
@@ -84,7 +98,7 @@ const tileText = (t: Tile) => `${t.n} ${t.label}`;
 function paintBg(c: Ctx) {
   const { ctx, W, H, o } = c;
   if (o.dither) {
-    const sm = document.createElement('canvas'); sm.width = W / PX; sm.height = H / PX;
+    const sm = scratch('bg', W / PX, H / PX);
     const sx = sm.getContext('2d', { willReadFrequently: true })!;
     cover(sx, o.img, sm.width, sm.height);
     const d = sx.getImageData(0, 0, sm.width, sm.height); ditherPixels(d.data, sm.width, sm.height, 4); sx.putImageData(d, 0, 0);
@@ -141,7 +155,7 @@ function drawFrame(c: Ctx) {
 /* ---------- Handset: an old phone's LCD screen floating on a duotone photo ---------- */
 function oneBit(c: Ctx, x: number, y: number, w: number, h: number, cell: number, color: string) {
   const { ctx, o } = c, sw = Math.max(1, Math.round(w / cell)), sh = Math.max(1, Math.round(h / cell));
-  const sm = document.createElement('canvas'); sm.width = sw; sm.height = sh;
+  const sm = scratch('onebit', sw, sh);
   const sx = sm.getContext('2d', { willReadFrequently: true })!; cover(sx, o.img, sw, sh);
   const d = sx.getImageData(0, 0, sw, sh).data;
   const B = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
@@ -324,8 +338,9 @@ function drawClassic(c: Ctx) {
 
 export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const { w: W, h: H } = FORMATS[o.fmt];
-  canvas.width = W; canvas.height = H;
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowColor = 'transparent'; ctx.clearRect(0, 0, W, H);
   const acc = o.accent ?? '#fff4dc';
   const sans = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
   const c: Ctx = {
@@ -338,6 +353,72 @@ export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   ({ frame: drawFrame, handset: drawHandset, signal: drawSignal, poster: drawPoster, classic: drawClassic } as const)[o.style ?? 'frame'](c);
 }
 
+/* ---------- Video card: the same card drawn over a video, recorded on the device ---------- */
+const MAX_S = 15;
+function videoMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  for (const m of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'])
+    if (MediaRecorder.isTypeSupported?.(m)) return m;
+  return '';
+}
+export const canMakeVideo = () => typeof HTMLCanvasElement !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype && !!videoMime();
+function hiddenVideo(src: string, muted: boolean) {
+  const v = document.createElement('video');
+  v.src = src; v.muted = muted; v.playsInline = true; v.preload = 'auto';
+  v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
+  // iPhone only decodes frames for a video that is in the page, so keep it there, invisible.
+  Object.assign(v.style, { position: 'fixed', left: '0', top: '0', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none' });
+  document.body.appendChild(v);
+  return v;
+}
+const dropVideo = (v: HTMLVideoElement) => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); };
+const waitFor = (v: HTMLVideoElement, ev: string) => new Promise<void>((res, rej) => {
+  v.addEventListener(ev, () => res(), { once: true }); v.addEventListener('error', () => rej(new Error('video')), { once: true });
+});
+
+/** Records the card over `src` (from the start, up to `seconds`), returning an MP4 where the browser can make one. */
+async function recordCard(canvas: HTMLCanvasElement, src: string, seconds: number, sound: boolean, draw: (v: HTMLVideoElement) => void,
+  onProgress: (t: number) => void, signal: { cancelled: boolean }): Promise<Blob> {
+  const mimeType = videoMime();
+  const v = hiddenVideo(src, !sound);
+  let ac: AudioContext | undefined;
+  try {
+    if (v.readyState < 2) await waitFor(v, 'loadeddata');
+    const total = Math.max(1, Math.min(MAX_S, seconds, Number.isFinite(v.duration) ? v.duration : MAX_S));
+    draw(v);
+    const stream = canvas.captureStream(30);
+    if (sound) {
+      ac = new AudioContext();
+      const dest = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(v).connect(dest); // routed only into the recording, not the speaker
+      dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+    }
+    const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const done = new Promise<void>((res) => { rec.onstop = () => res(); });
+    v.currentTime = 0;
+    await v.play();
+    rec.start(250);
+    await new Promise<void>((res) => {
+      const step = () => {
+        if (signal.cancelled || v.ended || v.currentTime >= total) { res(); return; }
+        draw(v); onProgress(Math.min(total, v.currentTime));
+        if ('requestVideoFrameCallback' in v) (v as HTMLVideoElement & { requestVideoFrameCallback(cb: () => void): number }).requestVideoFrameCallback(step);
+        else requestAnimationFrame(step);
+      };
+      step();
+      v.addEventListener('ended', () => res(), { once: true });
+    });
+    rec.stop(); await done;
+    stream.getTracks().forEach((t) => t.stop());
+    if (signal.cancelled) throw new DOMException('cancelled', 'AbortError');
+    return new Blob(chunks, { type: (rec.mimeType || mimeType).split(';')[0] });
+  } finally { dropVideo(v); void ac?.close(); }
+}
+
+const IN_RANGE = (n: Note, from: string, to: string) => { const d = dayOf(n); return !n.trashed && d >= from && d <= to; };
+
 export function ShareCardView({ period: initial = 'today' }: { period?: SharePeriod }) {
   const notes = useStore((s) => s.notes);
   const { habits, marksOf } = useHabitData();
@@ -349,13 +430,41 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [bg, setBg] = useState(() => BACKGROUNDS[Math.floor(Math.random() * BACKGROUNDS.length)].id);
   const [photo, setPhoto] = useState<string>();
   const [ditherPhoto, setDitherPhoto] = useState(false);
-  const [srcTab, setSrcTab] = useState<'land' | 'photo'>('land');
+  const [srcTab, setSrcTab] = useState<'land' | 'photo' | 'video'>('land');
+  // video background: one of your video logs, or a video you pick; it never leaves the device
+  const [vid, setVid] = useState<{ url: string; own: boolean; key: string; seconds: number }>();
+  const [sound, setSound] = useState(false);
+  const [loadingVid, setLoadingVid] = useState<string>();
+  const [rec, setRec] = useState<{ t: number; total: number }>();
+  const recSignal = useRef<{ cancelled: boolean } | undefined>(undefined);
+  const made = useRef<{ sig: string; blob: Blob } | undefined>(undefined);
+  const preview = useRef<HTMLVideoElement | null>(null);
+  const isVideo = bg === 'video' && !!vid;
+  const videoOk = useMemo(canMakeVideo, []);
+  async function pickLog(a: Attachment) {
+    setLoadingVid(a.blobId);
+    try {
+      const url = await mediaUrl(a);
+      setVid((old) => { if (old?.own) URL.revokeObjectURL(old.url); return { url, own: false, key: a.blobId, seconds: a.duration || MAX_S }; });
+      setBg('video');
+    } catch { toast('Could not open that video'); }
+    finally { setLoadingVid(undefined); }
+  }
+  function pickVideo(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    setVid((old) => { if (old?.own) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(f), own: true, key: `${f.name}:${f.size}:${f.lastModified}`, seconds: MAX_S }; });
+    setBg('video'); setSrcTab('video');
+  }
+  useEffect(() => () => { if (vid?.own) URL.revokeObjectURL(vid.url); }, [vid]);
   function pick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]; if (!f) return;
     if (photo) URL.revokeObjectURL(photo);
     setPhoto(URL.createObjectURL(f)); setBg('photo'); setSrcTab('photo'); e.target.value = '';
   }
   const stats = useMemo(() => shareStats(notes, habits, marksOf, period, todayYmd()), [notes, habits, marksOf, period]);
+  const logs = useMemo(() => notes.filter((n) => IN_RANGE(n, stats.range.from, stats.range.to))
+    .flatMap((n) => n.attachments.filter((a) => a.kind === 'video').map((a) => ({ n, a })))
+    .sort((x, y) => y.n.createdAt - x.n.createdAt).slice(0, 12), [notes, stats.range.from, stats.range.to]);
   const suggestions = useMemo(() => lines(stats), [stats]);
   const [line, setLine] = useState('');
   const [edited, setEdited] = useState(false);
@@ -370,42 +479,78 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [busy, setBusy] = useState(false);
   const [hold, setHold] = useState<string>();
 
+  const [icon, setIcon] = useState<HTMLImageElement>();
+  useEffect(() => { void loadImg('/icon.svg').then(setIcon).catch(() => undefined); }, []);
+  const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
+  optsRef.current = { fmt, style, accent: accentHex, icon, dither: ditherPhoto, stats: shown, tiles, line };
+  const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
+  // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
+    if (!isVideo || !vid) return;
+    const v = hiddenVideo(vid.url, true); v.loop = true; preview.current = v;
+    void v.play().catch(() => undefined);
+    let raf = 0, last = 0;
+    const tick = (t: number) => { raf = requestAnimationFrame(tick); if (recSignal.current || t - last < 32) return; last = t; drawVideo(v); };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); dropVideo(v); preview.current = null; };
+  }, [isVideo, vid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (isVideo) return;
     let live = true;
-    const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' ? BACKGROUNDS[0].id : bg}.jpg`;
+    const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' || bg === 'video' ? BACKGROUNDS[0].id : bg}.jpg`;
     void Promise.all([loadImg(src), loadImg('/icon.svg').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
       requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
     return () => { live = false; };
-  }, [fmt, style, accentHex, bg, photo, ditherPhoto, shown, line, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fmt, style, accentHex, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
-  const blob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
-  const fileName = () => `seouk26-${stats.period === 'today' ? stats.range.from : `week-${stats.range.from}`}.${bg === 'photo' && !ditherPhoto ? 'jpg' : 'png'}`;
+  const imageBlob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
+  /** The video is made once per look: Save then Share reuses it. */
+  async function videoBlob() {
+    const sig = JSON.stringify([vid!.key, sound, optsRef.current, icon ? 1 : 0]);
+    if (made.current?.sig === sig) return made.current.blob;
+    const total = Math.min(MAX_S, vid!.seconds);
+    const signal = { cancelled: false }; recSignal.current = signal;
+    preview.current?.pause();
+    setRec({ t: 0, total });
+    try {
+      const b = await recordCard(canvas.current!, vid!.url, vid!.seconds, sound, drawVideo, (t) => setRec({ t, total }), signal);
+      made.current = { sig, blob: b };
+      return b;
+    } finally { recSignal.current = undefined; setRec(undefined); void preview.current?.play().catch(() => undefined); }
+  }
+  const blob = () => (isVideo ? videoBlob() : imageBlob());
+  const ext = (b: Blob) => (b.type.includes('mp4') ? 'mp4' : b.type.includes('webm') ? 'webm' : b.type.includes('jpeg') ? 'jpg' : 'png');
+  const fileName = (b: Blob) => `seouk26-${stats.period === 'today' ? stats.range.from : `week-${stats.range.from}`}.${ext(b)}`;
   /** iPhone/iPad Safari saves downloads to Files, not Photos. There, Save goes through the share
    *  sheet (its "Save Image" puts the card in Photos), or shows the image to press and hold. */
   async function save() {
-    const b = await blob();
+    setBusy(true);
+    let b: Blob;
+    try { b = await blob(); }
+    catch (e) { if ((e as Error).name !== 'AbortError') toast('Could not make the video. Try another one.'); setBusy(false); return; }
+    setBusy(false);
     if (IOS) {
-      const file = new File([b], fileName(), { type: b.type });
+      const file = new File([b], fileName(b), { type: b.type });
       if (navigator.canShare?.({ files: [file] })) {
         try { await navigator.share({ files: [file] }); return; }
         catch (e) { if ((e as Error).name === 'AbortError') return; }
       }
-      setHold(URL.createObjectURL(b)); return;
+      if (!isVideo) { setHold(URL.createObjectURL(b)); return; }
     }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fileName(); a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fileName(b); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   async function share() {
     setBusy(true);
     try {
       const b = await blob();
-      const file = new File([b], fileName(), { type: b.type });
+      const file = new File([b], fileName(b), { type: b.type });
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: `${stats.title} with seouk26`, url: location.origin });
-      else { await save(); toast('Image saved. Share it from your photos.'); }
-    } catch (e) { if ((e as Error).name !== 'AbortError') toast('Could not share. Try Save image.'); }
+      else { setBusy(false); await save(); toast(isVideo ? 'Video saved. Share it from your files.' : 'Image saved. Share it from your photos.'); }
+    } catch (e) { if ((e as Error).name !== 'AbortError') toast(isVideo ? 'Could not share. Try Save video.' : 'Could not share. Try Save image.'); }
     finally { setBusy(false); }
   }
 
@@ -414,8 +559,8 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
       <Header title="Share" onBack={() => back({ name: 'journal' })} />
       <div className="sh-body">
         <div className={`sh-preview ${fmt}`}>
-          <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
-            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>
+          {!rec && <label className="sh-quick-photo"><Camera aria-hidden /> <span>{photo ? 'Change photo' : 'Use my photo'}</span>
+            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { pick(e); setSrcTab('photo'); }} /></label>}
           <canvas ref={canvas} role="img" aria-label={`Share card preview: ${shown.title}, ${stats.when}. ${line}. ${tiles.map((t) => `${t.n} ${t.label}`).join(', ') || 'No activity yet'}.`} />
         </div>
         <div className="sh-controls">
@@ -428,11 +573,39 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
             </div>
           </div>
 
-          <div className="sh-src" role="tablist" aria-label="Background">
-            <button role="tab" aria-selected={srcTab === 'land'} className={srcTab === 'land' ? 'on' : ''} onClick={() => setSrcTab('land')}><Mountain aria-hidden /> Landscapes</button>
-            <button role="tab" aria-selected={srcTab === 'photo'} className={srcTab === 'photo' ? 'on' : ''} onClick={() => setSrcTab('photo')}><ImagePlus aria-hidden /> My photo</button>
+          <div className={`sh-src${videoOk ? ' three' : ''}`} role="tablist" aria-label="Background">
+            <button role="tab" aria-selected={srcTab === 'land'} className={srcTab === 'land' ? 'on' : ''} onClick={() => setSrcTab('land')}><Mountain aria-hidden /> {videoOk ? 'Scenes' : 'Landscapes'}</button>
+            <button role="tab" aria-selected={srcTab === 'photo'} className={srcTab === 'photo' ? 'on' : ''} onClick={() => setSrcTab('photo')}><ImagePlus aria-hidden /> {videoOk ? 'Photo' : 'My photo'}</button>
+            {videoOk && <button role="tab" aria-selected={srcTab === 'video'} className={srcTab === 'video' ? 'on' : ''} onClick={() => setSrcTab('video')}><Film aria-hidden /> Video</button>}
           </div>
-          {srcTab === 'land' ? <>
+          {srcTab === 'video' ? <>
+            {logs.length > 0 ? <>
+              <h3 className="sh-h" id="sh-logs-h">Your video logs {stats.period === 'today' ? 'today' : 'this week'}</h3>
+              <div className="sh-bgs sh-logs" role="radiogroup" aria-labelledby="sh-logs-h">
+                {logs.map(({ n, a }) => {
+                  const on = isVideo && vid?.key === a.blobId;
+                  const when = new Date(n.createdAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+                  return (
+                    <button key={a.blobId} role="radio" aria-checked={on} aria-label={`Video log, ${when}, ${Math.round(a.duration)} seconds`} className={on ? 'on' : ''}
+                      disabled={!!loadingVid} onClick={() => void pickLog(a)}>
+                      {a.thumb ? <img src={a.thumb} alt="" /> : <Film aria-hidden />}
+                      <span className="sh-log-d">{loadingVid === a.blobId ? '…' : `${Math.round(a.duration)}s`}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </> : <p className="muted small">No video logs {stats.period === 'today' ? 'today' : 'this week'} yet. Pick one from your phone instead.</p>}
+            <div className="sh-photo-pick">
+              {vid?.own && <button className={`sh-photo-thumb${isVideo ? ' on' : ''}`} aria-label="Use my video" aria-pressed={isVideo} onClick={() => setBg('video')}><Film aria-hidden /></button>}
+              <label className="sh-photo btn-ghost"><Film aria-hidden /> {vid?.own ? 'Change video' : 'Choose a video'}
+                <input type="file" accept="video/*" className="sr-only" onChange={pickVideo} /></label>
+            </div>
+            {vid && <>
+              <label className="switch-row"><input type="checkbox" checked={ditherPhoto} onChange={(e) => setDitherPhoto(e.target.checked)} /> Retro dither the video</label>
+              <label className="switch-row"><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> {sound ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} Include sound</label>
+            </>}
+            <p className="muted small">{sound ? 'Your voice will be in the video. ' : ''}The first {MAX_S} seconds become the card, made on this device. Nothing is uploaded.</p>
+          </> : srcTab === 'land' ? <>
             <div className="sh-bgs" role="radiogroup" aria-label="Landscape">
               {BACKGROUNDS.map((b) => (
                 <button key={b.id} role="radio" aria-checked={bg === b.id} aria-label={b.label} className={bg === b.id ? 'on' : ''} onClick={() => setBg(b.id)}>
@@ -492,7 +665,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
               ))}
             </div>
           </>}
-          <p className="muted small">Only these numbers go on the card. Nothing you wrote or said is shown.</p>
+          <p className="muted small">Only these numbers go on the card. Nothing you wrote or said is shown{isVideo && sound ? ', apart from the video\'s own sound' : ''}.</p>
         </div>
       </div>
       {hold && (
@@ -502,10 +675,16 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
           <button className="btn-primary" onClick={() => { URL.revokeObjectURL(hold); setHold(undefined); }}>Done</button>
         </div>
       )}
-      <div className="sh-bar">
-        <button className="btn-ghost" onClick={() => void save()}><Download aria-hidden /> {IOS ? 'Save to Photos' : 'Save image'}</button>
+      {rec ? (
+        <div className="sh-bar sh-rec" role="status">
+          <span className="sh-rec-t"><Film aria-hidden /> Making your video… {Math.floor(rec.t)} / {Math.round(rec.total)} s</span>
+          <button className="btn-ghost" onClick={() => { if (recSignal.current) recSignal.current.cancelled = true; }}><X aria-hidden /> Cancel</button>
+          <progress max={rec.total} value={rec.t} aria-label="Video progress" />
+        </div>
+      ) : <div className="sh-bar">
+        <button className="btn-ghost" disabled={busy} onClick={() => void save()}><Download aria-hidden /> {isVideo ? 'Save video' : IOS ? 'Save to Photos' : 'Save image'}</button>
         <button className="btn-primary" disabled={busy} onClick={() => void share()}><Share2 aria-hidden /> Share</button>
-      </div>
+      </div>}
     </section>
   );
 }

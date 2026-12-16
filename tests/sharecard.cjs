@@ -51,16 +51,16 @@ const ok = (m) => console.log('✓', m);
   // own photo stays local: no request carries it
   const reqs = []; p.on('request', (r) => { if (r.method() !== 'GET') reqs.push(r.url()); });
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHUlEQVR4nGP4z8BAEmIY1TCqYVTDqIZRDcNWAwBbIP8B3ZJ4LgAAAABJRU5ErkJggg==', 'base64');
-  await p.getByRole('tab', { name: 'My photo' }).click();
+  await p.getByRole('tab', { name: 'Photo' }).click();
   await p.locator('.sh-photo input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: png });
   await p.getByLabel('Retro dither my photo').waitFor();
   await p.getByLabel('Retro dither my photo').check();
   await p.waitForTimeout(400);
   if ((await p.getByRole('button', { name: 'Use my photo', pressed: true }).count()) !== 1) throw new Error('photo not selected');
   ok('My photo tab: own photo used, with the optional retro dither');
-  await p.getByRole('tab', { name: 'Landscapes' }).click();
+  await p.getByRole('tab', { name: 'Scenes' }).click();
   await p.locator('.sh-quick-photo input').setInputFiles({ name: 'me2.png', mimeType: 'image/png', buffer: png });
-  if (!(await p.getByRole('tab', { name: 'My photo', selected: true }).count())) throw new Error('quick photo did not open My photo');
+  if (!(await p.getByRole('tab', { name: 'Photo', selected: true }).count())) throw new Error('quick photo did not open My photo');
   ok('"Use my photo" on the preview picks a photo in one tap');
   // save + share
   const dl = p.waitForEvent('download');
