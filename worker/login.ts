@@ -110,7 +110,8 @@ loginRoutes.post('/start', async (c) => {
   } catch (e) {
     console.error('login code mail failed', (e as { code?: string }).code ?? (e as Error).message);
     await c.env.DB.prepare('DELETE FROM login_codes WHERE email = ?1').bind(email).run();
-    return c.json({ error: 'We couldn’t send the code. Try again in a minute.' }, 502);
+    const why = String((e as { code?: string }).code ?? '').replace(/[^A-Z_]/g, '').slice(0, 40); // e.g. E_SENDER_DOMAIN_NOT_AVAILABLE
+    return c.json({ error: 'We couldn’t send the code. Try again in a minute.', why }, 502);
   }
   return c.json({ ok: true, ...(c.env.ACCESS_DEV === '1' ? { devCode: code } : {}) });
 });
