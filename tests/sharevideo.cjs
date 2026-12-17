@@ -40,6 +40,16 @@ const LONG = clipAt(`${OUT}/long.webm`, 40, '720x1280'), SHORT = clipAt(`${OUT}/
     if (await val(start) !== 0 || await val(end) !== 15) throw new Error(`default clip ${await val(start)}-${await val(end)}`);
     if (!/of 0:40/.test(await p.locator('.vtrim-t').innerText())) throw new Error('total length not shown');
     if (scheme === 'light') ok('a 40 s video starts trimmed to its first 15 s (0:00 – 0:15 of 0:40)');
+    // the strip under the trimmer shows real frames (not blank) and the video stays out of sight
+    await p.waitForFunction(() => document.querySelectorAll('.vtrim-frames img').length === 8, null, { timeout: 20000 });
+    const strip = await p.evaluate(() => {
+      const imgs = [...document.querySelectorAll('.vtrim-frames img')];
+      const c = document.createElement('canvas'); c.width = 16; c.height = 16; const x = c.getContext('2d');
+      const lum = imgs.map((im) => { x.drawImage(im, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s / (d.length / 4) / 3; });
+      return { lum, distinct: new Set(imgs.map((i) => i.src)).size, leftover: document.querySelectorAll('body > video').length };
+    });
+    if (strip.lum.some((l) => l < 8) || strip.distinct < 4) throw new Error('filmstrip frames blank or identical: ' + JSON.stringify(strip));
+    if (scheme === 'light') ok(`the trimmer strip shows 8 real frames (${strip.distinct} different), drawn from an in-page video as iPhone needs`);
     // can't make it longer than 15 s
     await end.focus(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowRight');
     if (await val(end) !== 15) throw new Error('clip grew past 15 s');

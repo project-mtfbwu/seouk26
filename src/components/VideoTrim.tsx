@@ -17,22 +17,37 @@ function useFilmstrip(url: string, duration: number) {
     if (!(duration > 0)) return;
     const v = document.createElement('video');
     v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true');
+    // iPhone only decodes frames for a video that is in the page, so keep it there, invisible.
+    Object.assign(v.style, { position: 'fixed', left: '0', top: '0', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none' });
+    document.body.appendChild(v);
     const cv = document.createElement('canvas'), out: string[] = [];
-    const seek = (t: number) => new Promise<void>((res) => { v.addEventListener('seeked', () => res(), { once: true }); v.currentTime = t; });
+    const within = <T,>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<void>((res) => setTimeout(res, ms))]);
+    const event = (name: string) => new Promise<void>((res) => v.addEventListener(name, () => res(), { once: true }));
+    // Wait until the frame at the new time is actually painted, not just "seeked" (Safari can lag a frame).
+    const painted = () => new Promise<void>((res) => {
+      const rv = v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+      if (rv.requestVideoFrameCallback) rv.requestVideoFrameCallback(() => res()); else requestAnimationFrame(() => res());
+    });
+    const seek = async (t: number) => { const done = event('seeked'); v.currentTime = t; await within(done, 4000); await within(painted(), 400); };
     void (async () => {
       try {
-        if (v.readyState < 1) await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = rej; });
+        if (v.readyState < 1) await within(event('loadedmetadata'), 8000);
+        // Safari may not fetch any frame data until playback starts: start muted, then stop at once.
+        if (v.readyState < 2) { await v.play().catch(() => undefined); v.pause(); await within(event('loadeddata'), 4000); }
         const h = 96, w = Math.max(1, Math.round((v.videoWidth / (v.videoHeight || 1)) * h));
+        if (!v.videoWidth) return;
         cv.width = w; cv.height = h;
         const ctx = cv.getContext('2d')!;
         for (let i = 0; i < FRAMES && live; i++) {
           await seek(Math.min(duration - 0.05, ((i + 0.5) / FRAMES) * duration));
+          if (!live) break;
           ctx.drawImage(v, 0, 0, w, h);
           out.push(cv.toDataURL('image/jpeg', 0.6));
-          if (live) setFrames([...out]);
+          setFrames([...out]);
         }
       } catch { /* the strip is decoration; the trimmer still works without it */ }
-      finally { v.removeAttribute('src'); v.load(); }
+      finally { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }
     })();
     return () => { live = false; };
   }, [url, duration]);
