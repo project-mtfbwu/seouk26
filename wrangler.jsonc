@@ -34,7 +34,7 @@
     // The first this-many people who log in are let in automatically; after that they wait for the owner.
     "AUTO_APPROVE": "10",
     // "1" once the Cloudflare Access policy lets anyone get a login code (the app then decides who gets in).
-    "ACCESS_OPEN": "0",
+    "ACCESS_OPEN": "1",
     "MEDIA_QUOTA_BYTES": "1073741824",
     // Largest single upload. Workers accept request bodies up to 100 MB on the Free and Pro plans.
     "MAX_BLOB_BYTES": "95000000",

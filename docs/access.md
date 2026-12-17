@@ -28,15 +28,12 @@ Without this, requests still appear in Settings, but no e-mail is sent.
 3. Optional: **Routing rules** → create `hey@seouk26.com` → forward to that inbox, so people can write to hey@seouk26.com too.
 4. The app sends from `hey@seouk26.com` to the addresses in `OWNER_EMAILS`, so your login e-mail must be a verified destination. To send somewhere else, set the `NOTIFY_TO` secret.
 
-### 2. Let anyone get a login code (needed for automatic approval)
+### 2. Anyone can get a login code (done, 17 Dec 2026)
 
-Today, Cloudflare only sends codes to e-mails on the "seouk26 friends" sign-in list. Until that changes:
-- New people must use **Request access**.
-- When you approve someone, the app also copies their e-mail and opens Cloudflare, so you can add them to that list.
+The "seouk26 friends" sign-in rule includes **Everyone**, and `"ACCESS_OPEN": "1"` is set in `wrangler.jsonc`.
+Cloudflare sends a code to any e-mail; seouk26's own gate decides who gets in. Approve, add and remove people on the **Admin** page; nothing to do in Cloudflare.
 
-To switch to "anyone can log in, the app decides":
-1. Cloudflare Zero Trust → **Access** → **Policies** → **seouk26 friends** → add an **Include** rule **Everyone** → Save.
-2. In `wrangler.jsonc`, set `"ACCESS_OPEN": "1"` and deploy.
+To go back to an invite-only list: remove the **Everyone** rule from "seouk26 friends" and set `"ACCESS_OPEN": "0"`.
 
 After that, the first 10 people get in by themselves, the rest wait for you, and you get an e-mail each time.
 
