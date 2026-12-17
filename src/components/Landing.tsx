@@ -26,7 +26,7 @@ export function Landing() {
           <a className="btn-primary land-btn" href="/login"><LogIn aria-hidden /> Log in</a>
           <button className="btn-ghost land-btn" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('request')?.scrollIntoView({ behavior: 'smooth' }), 30); }}>Request access <ArrowRight aria-hidden /></button>
         </div>
-        <p className="land-small"><Lock aria-hidden /> Log in with your e-mail. We send you a one-time code.</p>
+        <p className="land-small"><Lock aria-hidden /> Log in with your e-mail. We send you a one-time code. New here? Log in anyway: you'll be let in, or put on the list.</p>
       </section>
 
       <section className="land-shots" aria-label="A look inside" tabIndex={0}>
@@ -60,7 +60,15 @@ function RequestForm() {
   const [website, setWebsite] = useState(''); // honeypot, hidden from people
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<false | 'sent' | 'open'>(false);
+  if (sent === 'open') return (
+    <div className="land-sent" role="status">
+      <span className="land-sent-ico"><Check aria-hidden /></span>
+      <h2>You can log in now</h2>
+      <p>Log in with <b>{email}</b>. We'll send you a one-time code.</p>
+      <a className="btn-primary land-btn" href="/login">Log in</a>
+    </div>
+  );
   if (sent) return (
     <div className="land-sent" role="status">
       <span className="land-sent-ico"><Check aria-hidden /></span>
@@ -72,7 +80,7 @@ function RequestForm() {
   return (
     <form className="land-form" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr('');
-      try { await requestAccess({ email, name, note, website }); setSent(true); } catch (x) { setErr(x instanceof Error ? x.message : 'Something went wrong.'); }
+      try { setSent((await requestAccess({ email, name, note, website })).open ? 'open' : 'sent'); } catch (x) { setErr(x instanceof Error ? x.message : 'Something went wrong.'); }
       setBusy(false);
     }}>
       <h2>Request access</h2>

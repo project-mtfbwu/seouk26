@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Header } from './Header';
 import { ShareLinkSheet } from './ShareLinkSheet';
+import { readQuick } from '../lib/quickdate';
 import { PushDevice } from './HabitReminder';
 import { back, go } from '../lib/router';
 import { createNote, getNote, save } from '../lib/store';
@@ -69,12 +70,13 @@ function deleteTask(listId: string, id: string) {
 export function Sheet({ label, onClose, children, className = '' }: { label: string; onClose: () => void; children: React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [lift, setLift] = useState(0);
+  const closeRef = useRef(onClose); closeRef.current = onClose; // Escape calls the latest onClose
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const box = ref.current!;
     (box.querySelector<HTMLElement>('[data-autofocus]') ?? box.querySelector<HTMLElement>('input,textarea,select,button'))?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); }
       if (e.key === 'Tab') {
         const f = [...box.querySelectorAll<HTMLElement>('button:not([disabled]),input,textarea,select,[href]')];
         if (!f.length) return;
@@ -148,13 +150,13 @@ export function WhenSheet({ value, onDone, onClose }: { value: When; onDone: (w:
   );
 }
 
-function WhenChip({ w, onClear }: { w: When; onClear?: () => void }) {
+function WhenChip({ w, onClear, from }: { w: When; onClear?: () => void; from?: string }) {
   const d = dueLabel(w, todayYmd());
   if (!d) return null;
   return (
-    <span className={`tk-chip ${d.overdue ? 'overdue' : ''}`}>
-      <CalendarClock aria-hidden />{d.text}{w.repeat && <Repeat aria-label={repeatLabel(w.repeat)} />}{w.notify != null && w.time && <Bell aria-label="Notification on" />}
-      {onClear && <button className="tk-chip-x" onClick={onClear} aria-label="Remove date"><X /></button>}
+    <span className={`tk-chip ${d.overdue ? 'overdue' : ''} ${from ? 'typed' : ''}`} title={from ? `Read from “${from}”` : undefined}>
+      <CalendarClock aria-hidden />{d.text}{from && <span className="sr-only"> (read from “{from}”)</span>}{w.repeat && <Repeat aria-label={repeatLabel(w.repeat)} />}{w.notify != null && w.time && <Bell aria-label="Notification on" />}
+      {onClear && <button type="button" className="tk-chip-x" onClick={onClear} aria-label={from ? `Don't use “${from}” as a date` : 'Remove date'}><X /></button>}
     </span>
   );
 }
@@ -168,29 +170,47 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
   const [isStar, setStar] = useState(star);
   const [when, setWhen] = useState(false);
   const [target, setTarget] = useState(listId);
+  const [count, setCount] = useState(0);
+  // dates typed in the text ("Call Sam tomorrow 5pm"), as in Microsoft To Do; the chip's × ignores them
+  const [ignored, setIgnored] = useState('');
+  const q = useMemo(() => text.trim() && !w.due ? readQuick(text, todayYmd()) : null, [text, w.due]);
+  const typed = q && ignored !== q.matched.join(' ') ? q : null;
+  const eff: When = w.due ? w : typed ? { due: typed.due, time: typed.time, repeat: typed.repeat, notify: typed.time ? 0 : undefined } : {};
   const ok = text.trim().length > 0;
-  function saveIt() {
+  const input = useRef<HTMLInputElement>(null);
+  /** Enter saves and stays open for the next task (rapid entry); the Save button saves and closes */
+  function saveIt(keepOpen = false) {
     if (!ok) return;
     const id = target || defaultList(lists);
-    const t: TaskItem = { id: newId('t'), text: text.trim(), done: false, details: details.trim() || undefined, starred: isStar || undefined, ...w };
+    const title = (typed?.clean || text).trim();
+    const t: TaskItem = { id: newId('t'), text: title, done: false, details: details.trim() || undefined, starred: isStar || undefined, ...eff };
     updateTasks(id, (ts) => [t, ...ts]);
     localStorage.setItem(LAST_LIST, id);
-    toast(star && !lists.length ? 'Task added to My Tasks' : 'Task added');
+    navigator.vibrate?.(8);
+    if (keepOpen) {
+      setCount((n) => n + 1); setText(''); setDetails(''); setW({}); setIgnored('');
+      input.current?.focus();
+      return;
+    }
+    toast(count ? `${count + 1} tasks added` : star && !lists.length ? 'Task added to My Tasks' : 'Task added');
     onClose();
   }
+  const close = () => { if (count) toast(`${count} task${count > 1 ? 's' : ''} added`); onClose(); };
   return (
     <>
-      <Sheet label="Add a task" onClose={onClose} className="tk-add">
+      <Sheet label="Add a task" onClose={close} className="tk-add">
         <form onSubmit={(e) => { e.preventDefault(); saveIt(); }}>
           <label className="sr-only" htmlFor="tk-new">New task</label>
-          <input id="tk-new" data-autofocus className="tk-add-title" value={text} placeholder="New task" autoComplete="off" enterKeyHint="done" onChange={(e) => setText(e.target.value)} />
+          <input id="tk-new" ref={input} data-autofocus className="tk-add-title" value={text} placeholder="New task, e.g. Call Sam tomorrow 5pm" autoComplete="off" enterKeyHint="next"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); saveIt(true); } }} />
           {showDetails && (
             <><label className="sr-only" htmlFor="tk-new-d">Details</label>
               <textarea id="tk-new-d" className="tk-add-details" rows={2} value={details} placeholder="Add details" onChange={(e) => setDetails(e.target.value)} /></>
           )}
-          {(w.due || lists.length > 1) && (
+          {(eff.due || lists.length > 1) && (
             <div className="tk-add-meta">
-              {w.due && <WhenChip w={w} onClear={() => setW({})} />}
+              {eff.due && <WhenChip w={eff} from={w.due ? undefined : typed?.matched.join(' ')} onClear={() => { if (w.due) setW({}); else setIgnored(typed!.matched.join(' ')); input.current?.focus(); }} />}
               {lists.length > 1 && (
                 <label className="tk-add-list"><List aria-hidden /><span className="sr-only">List</span>
                   <select value={target} onChange={(e) => setTarget(e.target.value)}>{lists.map((l) => <option key={l.id} value={l.id}>{listName(l)}</option>)}</select>
@@ -200,10 +220,12 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
           )}
           <div className="tk-add-bar">
             <button type="button" className={`icon-btn ${showDetails ? 'on' : ''}`} aria-pressed={showDetails} aria-label="Add details" onClick={() => setShowDetails((v) => !v)}><AlignLeft /></button>
-            <button type="button" className={`icon-btn ${w.due ? 'on' : ''}`} aria-label="Add date and time" onClick={() => setWhen(true)}><CalendarClock /></button>
+            <button type="button" className={`icon-btn ${w.due ? 'on' : ''}`} aria-label="Add date and time" onClick={() => { if (!w.due && typed) { setW(eff); setText(typed.clean); } setWhen(true); }}><CalendarClock /></button>
             <button type="button" className={`icon-btn ${isStar ? 'starred' : ''}`} aria-pressed={isStar} aria-label="Star" onClick={() => setStar((v) => !v)}><Star fill={isStar ? 'currentColor' : 'none'} /></button>
             <span className="spacer" />
-            <button type="submit" className="tk-save" disabled={!ok}>Save</button>
+            <span className="tk-added" role="status">{count > 0 ? `${count} added` : ''}</span>
+            {count > 0 && !ok ? <button type="button" className="tk-save" onClick={close}>Done</button>
+              : <button type="submit" className="tk-save" disabled={!ok}>Save</button>}
           </div>
         </form>
       </Sheet>

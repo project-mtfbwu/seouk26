@@ -1,0 +1,95 @@
+/**
+ * Membership: Cloudflare Access proves who someone is (e-mail code); this decides whether they
+ * may use seouk26. Owners always may. The first AUTO_APPROVE people (default 10) who log in are
+ * let in automatically; after that they wait for the owner. Every decision is logged.
+ */
+import { accessEmail, type AccountEnv } from './account';
+import { notifyRequest, type MailEnv } from './notify';
+
+export type MembersEnv = AccountEnv & MailEnv & { OWNER_EMAILS?: string; AUTO_APPROVE?: string };
+export type Standing = 'owner' | 'member' | 'none';
+
+export const ownersOf = (env: MembersEnv) => (env.OWNER_EMAILS ?? '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+/** How many people join automatically. Tests (local development only) can change it with a cookie. */
+export const autoLimit = (env: MembersEnv, req?: Request) => {
+  const dev = env.ACCESS_DEV === '1' && req ? /(?:^|;\s*)dev_auto_approve=(\d+)/.exec(req.headers.get('cookie') ?? '')?.[1] : undefined;
+  const n = Number(dev ?? env.AUTO_APPROVE ?? 10); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 10;
+};
+
+// a short per-isolate cache so the check costs nothing on most requests
+const cache = new Map<string, { s: Standing; exp: number }>();
+const forget = (email: string) => cache.delete(email);
+
+export async function standing(env: MembersEnv, email: string): Promise<Standing> {
+  if (ownersOf(env).includes(email)) return 'owner';
+  const hit = cache.get(email); if (hit && hit.exp > Date.now()) return hit.s;
+  const row = await env.DB.prepare("SELECT 1 AS ok FROM members WHERE email = ?1 AND status = 'approved'").bind(email).first();
+  const s: Standing = row ? 'member' : 'none';
+  if (cache.size > 5000) cache.clear();
+  cache.set(email, { s, exp: Date.now() + (s === 'member' ? 60_000 : 10_000) });
+  return s;
+}
+
+export async function log(env: MembersEnv, email: string, action: string, by: string | null) {
+  await env.DB.prepare('INSERT INTO access_log (email, action, by_email, at) VALUES (?1, ?2, ?3, ?4)').bind(email, action, by, Date.now()).run();
+}
+
+/** Let someone in: member row, request closed, log line. */
+export async function admit(env: MembersEnv, email: string, via: 'auto' | 'owner' | 'seed', by: string | null) {
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) VALUES (?1, 'approved', ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET status = 'approved', via = excluded.via, by_email = excluded.by_email, at = excluded.at").bind(email, via, by, now),
+    env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE email = ?1 AND status = 'pending'").bind(email, now),
+    env.DB.prepare('INSERT INTO access_log (email, action, by_email, at) VALUES (?1, ?2, ?3, ?4)').bind(email, via === 'auto' ? 'auto-approved' : 'approved', by, now),
+  ]);
+  forget(email);
+}
+
+export async function removeMember(env: MembersEnv, email: string, by: string) {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE members SET status = 'removed', by_email = ?2, at = ?3 WHERE email = ?1").bind(email, by, Date.now()),
+    env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) VALUES (?1, 'removed', ?2, ?3)").bind(email, by, Date.now()),
+  ]);
+  forget(email);
+}
+
+export async function autoUsed(env: MembersEnv) {
+  return ((await env.DB.prepare("SELECT COUNT(*) AS n FROM members WHERE via = 'auto'").first<{ n: number }>())?.n) ?? 0;
+}
+
+/**
+ * Someone signed in (their e-mail is proven by the login code) but isn't a member yet.
+ * Auto-approve while places are left; otherwise record one pending request and tell the owner.
+ */
+export async function onFirstLogin(env: MembersEnv, email: string, origin: string, wait?: (p: Promise<unknown>) => void, req?: Request): Promise<'member' | 'waiting'> {
+  const removed = await env.DB.prepare("SELECT 1 AS r FROM members WHERE email = ?1 AND status = 'removed'").bind(email).first();
+  const limit = autoLimit(env, req);
+  if (!removed && (await autoUsed(env)) < limit) {
+    await admit(env, email, 'auto', null);
+    const used = await autoUsed(env);
+    const p = notifyRequest(env, { email, name: '', note: `Approved automatically (${used} of ${limit} automatic places used).`, at: Date.now() }, origin, 'joined').catch(() => {});
+    wait ? wait(p) : await p;
+    return 'member';
+  }
+  const open = await env.DB.prepare("SELECT 1 AS o FROM access_requests WHERE email = ?1 AND status = 'pending'").bind(email).first();
+  if (!open) {
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO access_requests (id, email, name, note, ip_hash, created_at) VALUES (?1, ?2, '', ?3, 'login', ?4)").bind(crypto.randomUUID(), email, 'Logged in and is waiting for approval.', now),
+      env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) VALUES (?1, 'requested', NULL, ?2)").bind(email, now),
+    ]);
+    const p = notifyRequest(env, { email, name: '', note: 'Logged in and is waiting for your approval.', at: now }, origin).catch(() => {});
+    wait ? wait(p) : await p;
+  }
+  return 'waiting';
+}
+
+/**
+ * Guard for the journal API: the signed-in e-mail must be an owner or member.
+ * Local development without a test login cookie is let through.
+ */
+export async function memberGate(req: Request, env: MembersEnv): Promise<null | { status: 401 | 403; error: string }> {
+  const email = await accessEmail(req, env);
+  if (!email) return env.ACCESS_DEV === '1' ? null : { status: 401, error: 'not signed in' };
+  return (await standing(env, email)) === 'none' ? { status: 403, error: 'waiting for approval' } : null;
+}

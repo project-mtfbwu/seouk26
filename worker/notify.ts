@@ -1,0 +1,59 @@
+/**
+ * E-mails the owner when someone asks for access, through Cloudflare Email Routing's
+ * send_email binding. It only sends to addresses verified in Email Routing, and only from the
+ * seouk26.com domain, so it can't be used to mail anyone else. If e-mail isn't set up yet, the
+ * request is still saved and shows in Settings; nothing fails.
+ */
+export type MailEnv = {
+  MAILER?: { send(m: unknown): Promise<void> };
+  OWNER_EMAILS?: string;
+  NOTIFY_TO?: string;   // secret: where to send (comma-separated); defaults to OWNER_EMAILS
+  NOTIFY_FROM?: string; // var: sender on the seouk26.com domain
+};
+
+const enc = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${btoa(String.fromCharCode(...new TextEncoder().encode(s)))}?=`;
+const b64lines = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/.{76}/g, '$&\r\n');
+
+/** A plain-text MIME message. Every field is already stripped of control characters by the caller. */
+export function accessMail(from: string, to: string, r: { email: string; name: string; note: string; at: number }, origin: string, kind: 'request' | 'joined' = 'request') {
+  const when = new Date(r.at).toUTCString();
+  const text = [
+    kind === 'joined' ? `${r.name || r.email} joined seouk26.` : `${r.name || 'Someone'} asked for access to seouk26.`,
+    '',
+    `E-mail: ${r.email}`,
+    r.name ? `Name: ${r.name}` : '',
+    r.note ? `Note: ${r.note}` : '',
+    `When: ${when}`,
+    '',
+    kind === 'joined' ? `See who's in, or remove them: ${origin}/#/settings` : `Approve or dismiss: ${origin}/#/settings`,
+    '(Settings → Access requests, signed in as the owner.)',
+  ].filter((l, i, a) => l || a[i - 1]).join('\r\n');
+  const id = `<${crypto.randomUUID()}@${from.split('@')[1]}>`;
+  return [
+    `From: seouk26 <${from}>`,
+    `To: ${to}`,
+    `Reply-To: ${r.email}`,
+    `Subject: ${enc(`${kind === 'joined' ? 'Joined' : 'Access request'}: ${r.name ? `${r.name} (${r.email})` : r.email}`)}`,
+    `Message-ID: ${id}`,
+    `Date: ${when}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64lines(text),
+  ].join('\r\n');
+}
+
+export async function notifyRequest(env: MailEnv, r: { email: string; name: string; note: string; at: number }, origin: string, kind: 'request' | 'joined' = 'request') {
+  if (!env.MAILER) return 'off';
+  const from = env.NOTIFY_FROM || 'hey@seouk26.com';
+  const to = (env.NOTIFY_TO || env.OWNER_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!to.length) return 'no recipient';
+  const { EmailMessage } = await import('cloudflare:email');
+  let sent = 0;
+  for (const t of to) {
+    try { await env.MAILER.send(new EmailMessage(from, t, accessMail(from, t, r, origin, kind))); sent++; }
+    catch (e) { console.log('access request mail not sent:', (e as Error).message); }
+  }
+  return sent ? 'sent' : 'failed';
+}

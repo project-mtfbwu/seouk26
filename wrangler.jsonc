@@ -13,6 +13,8 @@
     "run_worker_first": ["/api/*", "/s/*", "/login"]
   },
   // Ciphertext rows: id, owner public key, ciphertext, nonce, timestamps. Nothing else.
+  // e-mail the owner about access requests (Email Routing must be on for seouk26.com)
+  "send_email": [{ "name": "MAILER" }],
   "d1_databases": [
     {
       "binding": "DB",
@@ -29,6 +31,8 @@
   "ai": { "binding": "AI" },
   "vars": {
     // Per-account cap on encrypted media, in bytes (default 1 GiB).
+    // The first this-many people who log in are let in automatically; after that they wait for the owner.
+    "AUTO_APPROVE": "10",
     "MEDIA_QUOTA_BYTES": "1073741824",
     // Largest single upload. Workers accept request bodies up to 100 MB on the Free and Pro plans.
     "MAX_BLOB_BYTES": "95000000",

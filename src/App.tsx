@@ -1,3 +1,4 @@
+import { Waiting } from './components/Waiting';
 import { useEffect, useState } from 'react';
 import { resume, unlock, useStore } from './lib/store';
 import { newPhrase } from './crypto/keys';
@@ -31,6 +32,7 @@ export function App() {
   useEffect(() => { if (ready && !unlocked && !bootError && localStorage.getItem('sk:test') === '1') void unlock(newPhrase(12), true); }, [ready, unlocked, bootError]);
   if (!ready || !acctDone) return <div className="boot" aria-busy="true" />;
   if (acct?.gated) return <Landing />;
+  if (acct?.waiting) return <Waiting email={acct.email} />;
   if (gate) return <PasskeyGate />;
   if (conflict) return (
     <main className="welcome"><div className="welcome-card">

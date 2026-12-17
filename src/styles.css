@@ -1849,3 +1849,15 @@ a.btn-primary { color: var(--fg-on-accent); }
 .gd-shot figcaption { font-size: 13px; color: var(--fg-muted); margin-top: 6px; }
 /* square explainers: captions sit at the bottom, so the pause button goes top-right */
 .gd-square .gd-pp { top: 8px; bottom: auto; }
+/* notes: the first line is the title */
+.nb-title textarea { font-size: var(--size-xxl); font-weight: 800; letter-spacing: -.01em; line-height: 1.25; padding-bottom: .15em; }
+.tk-added { font-size: var(--size-sm); color: var(--fg-muted); margin-right: 8px; }
+.tk-chip.typed { outline: 1px dashed currentColor; outline-offset: -1px; }
+.req-member { flex-direction: row; align-items: center; justify-content: space-between; }
+.req-icon { min-height: 44px; width: 44px; display: grid; place-items: center; padding: 0; flex: none; }
+.req-icon svg { width: 18px; height: 18px; }
+.req-log { list-style: none; margin: 0; padding: 0; }
+.req-log li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; font-size: var(--size-sm); }
+.req-log li + li { border-top: 1px solid var(--border-hairline); }
+.req-log span { overflow-wrap: anywhere; min-width: 0; }
+.req-log small { color: var(--fg-muted); white-space: nowrap; }

@@ -10,7 +10,9 @@ import { newLine, numbers, parse, parseLine, serialize, shortcut, type Line, typ
 
 const LISTS: LineKind[] = ['ul', 'ol', 'check'];
 
-export function NoteBody({ body, onChange, placeholder, focusRef }: {
+export function NoteBody({ body, onChange, placeholder, focusRef, titleLine }: {
+  /** the first line is the note's title (shown large and bold), as in Bear and Apple Notes */
+  titleLine?: boolean;
   body: string; onChange: (body: string) => void; placeholder: string;
   /** lets the title field move the caret into the body */
   focusRef?: React.MutableRefObject<(() => void) | null>;
@@ -97,7 +99,7 @@ export function NoteBody({ body, onChange, placeholder, focusRef }: {
     <>
       <div className="nb" role="group" aria-label="Note text">
         {lines.map((l, i) => (
-          <div key={l.id} className={`nb-line nb-${l.kind}${l.done ? ' nb-done' : ''}`}>
+          <div key={l.id} className={`nb-line nb-${l.kind}${l.done ? ' nb-done' : ''}${titleLine && i === 0 && l.kind === 'p' ? ' nb-title' : ''}`}>
             {l.kind === 'check' && (
               <button className="nb-box" role="checkbox" aria-checked={!!l.done} aria-label={l.text || 'Checklist item'}
                 onMouseDown={(e) => e.preventDefault()}
@@ -109,7 +111,7 @@ export function NoteBody({ body, onChange, placeholder, focusRef }: {
             {l.kind === 'ol' && <span className="nb-mark nb-num" aria-hidden>{nums[i]}.</span>}
             <textarea rows={1} value={l.text} spellCheck enterKeyHint="enter"
               ref={(el) => { if (el) tas.current.set(l.id, el); else tas.current.delete(l.id); }}
-              aria-label={l.kind === 'check' ? 'Checklist item' : l.kind === 'ul' ? 'Bullet' : l.kind === 'ol' ? `Item ${nums[i]}` : l.kind === 'h' ? 'Heading' : i === 0 ? 'Body' : 'Text'}
+              aria-label={l.kind === 'check' ? 'Checklist item' : l.kind === 'ul' ? 'Bullet' : l.kind === 'ol' ? `Item ${nums[i]}` : l.kind === 'h' ? 'Heading' : i === 0 ? (titleLine ? 'Title' : 'Body') : 'Text'}
               placeholder={empty ? placeholder : undefined}
               onFocus={() => { clearTimeout(blurT.current); setFocused(l.id); }}
               onBlur={() => { blurT.current = window.setTimeout(() => setFocused(null), 120); }}

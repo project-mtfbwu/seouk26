@@ -10,7 +10,7 @@ import { getState, lock, storedPhrase, unlock } from './store';
 /** An old passkey lock (retired): the journal's public key. Unlocked again with the recovery phrase. */
 export interface Lock { pub: string }
 /** phrase: the server's copy of the journal key. lock: only on journals locked with the retired passkey feature. */
-export interface Account { signedIn: boolean; email?: string; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
+export interface Account { signedIn: boolean; email?: string; /** signed in but not let in yet */ waiting?: boolean; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
 let acct: Account | null = null;
 let conflict: { account: string; device: string } | null = null;
 let gate = false; // an old passkey-locked account that this device can't open by itself
@@ -44,7 +44,7 @@ async function savePhrase(phrase: string, replace = false) {
 export async function syncAccount() {
   const a = await fetchAccount();
   acct = a; emit();
-  if (!a?.signedIn) return;
+  if (!a?.signedIn || a.waiting) return;
   if (a.lock) {
     // Locked: the server can't give us the phrase. A device that already has this journal
     // opens it and hands the key back; any other needs the recovery phrase once.
@@ -96,7 +96,15 @@ export async function openWithPhrase(input: string) {
 
 /** The owner's pending access requests; null for anyone else. */
 export interface AccessRequest { id: string; email: string; name: string; note: string; created_at: number }
-export async function loadRequests(): Promise<{ requests: AccessRequest[]; canApprove: boolean } | null> {
+export interface Member { email: string; status: 'approved' | 'removed'; via: 'auto' | 'owner' | 'seed'; by_email: string | null; at: number }
+export interface LogLine { email: string; action: string; by_email: string | null; at: number }
+export interface RequestsState { requests: AccessRequest[]; members: Member[]; log: LogLine[]; auto: { used: number; limit: number }; canApprove: boolean }
+export async function memberAction(email: string, action: 'remove' | 'restore') {
+  const r = await fetch(`/api/requests/member/${encodeURIComponent(email)}/${action}`, { method: 'POST', headers: { 'x-seouk26': '1' } });
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `Failed (${r.status})`);
+}
+export async function loadRequests(): Promise<RequestsState | null> {
   try {
     const r = await fetch('/api/requests', { headers: { 'x-seouk26': '1' }, cache: 'no-store', redirect: 'manual' });
     return r.ok ? await r.json() : null;
@@ -109,6 +117,7 @@ export async function decideRequest(id: string, action: 'approve' | 'dismiss') {
 }
 export async function requestAccess(f: { email: string; name: string; note: string; website: string }) {
   const r = await fetch('/api/request', { method: 'POST', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify(f) });
-  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  const j = (await r.json().catch(() => ({}))) as { error?: string; open?: boolean };
   if (!r.ok) throw new Error(j.error ?? 'Something went wrong. Try again.');
+  return j;
 }

@@ -56,12 +56,36 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
   ok(await r1.locator('.tk-chip').textContent().then((t) => /Tomorrow, 9:30/.test(t)), 'row shows "Tomorrow, 9:30" with repeat and bell');
   ok(await r1.locator('.tk-details').textContent() === 'Ask about the cleaning', 'row shows the details line');
 
-  // Enter key saves too
+  // Enter saves and keeps the sheet open for the next one (rapid entry, as in Microsoft To Do)
   await p.click('.tk-fab');
+  await p.fill('#tk-new', 'Pay rent');
+  await p.keyboard.press('Enter');
+  await row(p, 'Pay rent').waitFor();
+  ok(await sheet.isVisible() && await p.evaluate(() => document.activeElement?.id === 'tk-new' && !document.activeElement.value), 'Enter saves, the sheet stays open, empty and focused');
+  ok(await sheet.getByRole('status').textContent().then((t) => /1 added/.test(t)), 'the sheet counts what was added');
+  // dates typed in the text become a chip; the words leave the title
+  await p.fill('#tk-new', 'Call Sam tomorrow 5pm');
+  ok(await sheet.locator('.tk-chip.typed').textContent().then((t) => /Tomorrow/.test(t) && /5:00/.test(t)), 'typing "tomorrow 5pm" shows a date chip');
+  await p.waitForTimeout(400); await ux(p, 'add sheet with a typed date', { primary: ['.tk-save'], scope: '.tsheet' });
+  await shot(p, '2b-typed-date');
+  await p.keyboard.press('Enter');
+  const rs = row(p, 'Call Sam'); await rs.waitFor();
+  ok(await rs.locator('.tk-title').textContent() === 'Call Sam' && /Tomorrow, 5:00/.test(await rs.locator('.tk-chip').textContent()), 'saved as "Call Sam", due tomorrow 5:00 PM');
+  // the × on the chip keeps the words as plain text
+  await p.fill('#tk-new', 'Read Friday Night Lights');
+  await sheet.locator('.tk-chip-x').click();
+  ok(!(await sheet.locator('.tk-chip').count()), '× removes the typed date');
+  ok(await p.evaluate(() => document.activeElement?.id === 'tk-new'), 'after ×, typing carries on in the box');
+  await p.keyboard.press('Enter');
+  await row(p, 'Read Friday Night Lights').waitFor();
+  ok(!(await row(p, 'Read Friday Night Lights').locator('.tk-chip').count()), 'saved with the words kept and no date');
   await p.fill('#tk-new', 'Buy milk');
   await p.keyboard.press('Enter');
   await row(p, 'Buy milk').waitFor();
-  ok(true, 'Enter on the keyboard saves');
+  ok(await sheet.getByRole('button', { name: 'Done' }).isVisible(), 'with the box empty, the button reads Done');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await p.waitForSelector('.toast >> text=4 tasks added');
+  ok(!(await sheet.isVisible()), 'closing reports "4 tasks added"');
   ok(await p.locator('.tk-row .tk-title').first().textContent() === 'Buy milk', 'new tasks go to the top (Google Tasks order)');
   await shot(p, '4-list');
   await ux(p, 'list with tasks', { primary: ['.tk-fab'] });

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
+import { memberGate } from './members';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
 import { accountRoutes, type AccountEnv } from './account';
@@ -33,6 +34,9 @@ app.route('/s', sharePublicRoutes());
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
   if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
+  // only people who've been let in may use the journal API (anyone can get a login code)
+  const gate = await memberGate(c.req.raw, c.env);
+  if (gate) return c.json({ error: gate.error }, gate.status);
   const isMediaUpload = c.req.method === 'PUT' && (c.req.path.startsWith('/api/blobs/') || c.req.path.startsWith('/api/shares/'));
   let body: Uint8Array = new Uint8Array();
   if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {

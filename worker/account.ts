@@ -7,6 +7,7 @@
  * wrapped by a key their passkey derives (WebAuthn PRF), drops its own copy, and refuses to
  * take a readable one again.
  */
+import { onFirstLogin, standing } from './members';
 import { Hono } from 'hono';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -15,6 +16,11 @@ import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { deriveKeys } from '../src/crypto/keys';
 
 export type AccountEnv = {
+  OWNER_EMAILS?: string;
+  AUTO_APPROVE?: string;
+  MAILER?: { send(m: unknown): Promise<void> };
+  NOTIFY_TO?: string;
+  NOTIFY_FROM?: string;
   DB: D1Database;
   ACCESS_TEAM_DOMAIN?: string; // e.g. team.cloudflareaccess.com
   ACCESS_AUD?: string;         // the Access application's audience tag
@@ -69,6 +75,11 @@ accountRoutes.get('/', async (c) => {
   const email = await accessEmail(c.req.raw, c.env);
   if (!email && c.env.ACCESS_DEV === '1' && /(?:^|;\s*)dev_access_gate=1/.test(c.req.header('cookie') ?? '')) return c.redirect('/cdn-cgi/access/login', 302);
   if (!email) return c.json({ signedIn: false });
+  // signed in, but not let in yet: the first few join automatically, the rest wait for the owner
+  if ((await standing(c.env, email)) === 'none') {
+    const wait = (p: Promise<unknown>) => { try { c.executionCtx.waitUntil(p); } catch { void p; } };
+    if ((await onFirstLogin(c.env, email, new URL(c.req.url).origin, wait, c.req.raw)) === 'waiting') return c.json({ signedIn: true, email, waiting: true });
+  }
   const k = keys(c.env);
   const row = await c.env.DB.prepare('SELECT sealed, passkeys FROM accounts WHERE id = ?').bind(k.id(email)).first<{ sealed: string; passkeys: string | null }>();
   let phrase: string | null = null;
@@ -84,6 +95,7 @@ accountRoutes.put('/', async (c) => {
   if (c.req.header('x-seouk26') !== '1') return c.json({ error: 'bad request' }, 400); // not a plain cross-site form post
   const email = await accessEmail(c.req.raw, c.env);
   if (!email) return c.json({ error: 'not signed in' }, 401);
+  if ((await standing(c.env, email)) === 'none') return c.json({ error: 'waiting for approval' }, 403);
   const body = (await c.req.json().catch(() => ({}))) as { phrase?: string; replace?: boolean; unlock?: boolean };
   const k0 = keys(c.env), id0 = k0.id(email), t0 = Date.now();
   const locked = await c.env.DB.prepare('SELECT passkeys FROM accounts WHERE id = ?').bind(id0).first<{ passkeys: string | null }>();

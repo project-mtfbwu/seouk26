@@ -63,6 +63,13 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   useEffect(() => () => { clearTimeout(timer.current); if (pending.current) save(mergeMachine(latest.current, getNote(latest.current.id))); }, []);
 
   const bodyFocus = useRef<(() => void) | null>(null);
+  // Notes have no title box: the first line is the title (Bear, Apple Notes). An older note with
+  // a separate title gets it moved to its first line, once. A new, empty note opens ready to type.
+  useEffect(() => {
+    const n = latest.current; if (n.kind !== 'note') return;
+    if (n.title.trim()) update({ title: '', body: n.body.trim() ? `${n.title.trim()}\n${n.body}` : n.title.trim() }, true);
+    else if (!n.body.trim() && !n.attachments.length) requestAnimationFrame(() => bodyFocus.current?.());
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   function update(patch: Partial<Note>, now = false) {
     const next = { ...latest.current, ...patch };
     latest.current = next; setDraft(next);
@@ -134,10 +141,10 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
       <div className="detail-scroll">
         {draft.trashed && <div className="notice">This is in the trash. Restore it from the ⋯ menu.</div>}
         {draft.archived && !draft.trashed && <div className="notice">Archived · hidden from your lists. <button className="link-btn" onClick={archive}>Unarchive</button></div>}
-        <input className="d-title" value={draft.title} aria-label="Title"
+        {draft.kind !== 'note' && <input className="d-title" value={draft.title} aria-label="Title"
           placeholder={draft.kind === 'task' ? 'List name' : draft.kind === 'journal' ? 'Title (optional)' : 'Title'}
           onChange={(e) => update({ title: e.target.value })}
-          onKeyDown={(e) => { if (e.key === 'Enter' && draft.kind === 'note' && !e.nativeEvent.isComposing) { e.preventDefault(); bodyFocus.current?.(); } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && draft.kind === 'note' && !e.nativeEvent.isComposing) { e.preventDefault(); bodyFocus.current?.(); } }} />}
 
         <div className="d-when">
           {folderName && <a className="date-chip folder-chip" href={`#/folder/${draft.folderId}`}><Folder /><span>{folderName}</span></a>}
@@ -185,7 +192,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         )}
 
         {draft.kind === 'note'
-          ? <NoteBody body={draft.body} placeholder="Start writing" focusRef={bodyFocus} onChange={(body) => update({ body })} />
+          ? <NoteBody titleLine body={draft.body} placeholder="Start writing" focusRef={bodyFocus} onChange={(body) => update({ body })} />
           : <textarea className="d-body" value={draft.body} aria-label="Body"
               placeholder={draft.kind === 'task' ? 'Notes' : 'How was today?'}
               onChange={(e) => update({ body: e.target.value })} />}

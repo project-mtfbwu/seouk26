@@ -12,7 +12,7 @@ require('child_process').execSync(`npx wrangler d1 execute seouk26 --local -c wr
   const ctx = async (cookies, dev = devices['iPhone 13']) => { const c = await b.newContext({ ...dev }); await c.addCookies(cookies.map(([name, value]) => ({ name, value: encodeURIComponent(value), url: URL }))); return c; };
 
   // 1. a signed-out visitor gets the front page, not the app
-  const V = await ctx([['dev_access_gate', '1']]); const v = await V.newPage();
+  const V = await ctx([['dev_access_gate', '1'], ['dev_auto_approve', '0']]); const v = await V.newPage();
   const errors = []; v.on('pageerror', (e) => errors.push(e.message));
   await v.goto(URL);
   await v.getByRole('heading', { name: 'Your private journal.' }).waitFor();
@@ -50,11 +50,11 @@ require('child_process').execSync(`npx wrangler d1 execute seouk26 --local -c wr
 
   // 4. someone else can't see the requests
   await lp.goto(URL);
-  const other = await lp.evaluate(async () => (await fetch('/api/requests')).status);
-  if (other !== 404) fail('a non-owner can list requests: ' + other);
+  const other = await lp.evaluate(async () => { const r = await fetch('/api/requests'); return { s: r.status, j: await r.json() }; });
+  if (other.j !== null) fail('a non-owner can list requests: ' + JSON.stringify(other));
   await lp.goto(URL + '#/settings'); await lp.getByText('Signed in', { exact: true }).waitFor();
   if (await lp.getByText('Access requests').count()) fail('non-owner sees Access requests');
-  ok('only the owner can see or act on requests (others get 404, no list in Settings)');
+  ok('only the owner can see or act on requests (others get nothing, no list in Settings)');
 
   // 5. the owner sees them, in the Journal and in Settings, and can dismiss
   const O = await ctx([['dev_access_email', 'owner@example.test']]); const op = await O.newPage();

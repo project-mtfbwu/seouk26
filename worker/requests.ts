@@ -8,8 +8,11 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { accessEmail, type AccountEnv } from './account';
+import { notifyRequest, type MailEnv } from './notify';
+import { admit, autoLimit, autoUsed, log, ownersOf, removeMember, standing } from './members';
 
-export type RequestsEnv = AccountEnv & {
+export type RequestsEnv = AccountEnv & MailEnv & {
+  AUTO_APPROVE?: string;        // var: how many people are let in automatically (default 10)
   OWNER_EMAILS?: string;        // secret: comma-separated e-mails that may approve
   ACCESS_ADMIN_TOKEN?: string;  // secret: Cloudflare API token, Access apps & policies edit only
   CF_ACCOUNT_ID?: string;       // secret
@@ -26,6 +29,11 @@ requestPublic.post('/', async (c) => {
   if (clean(b.website, 200)) return c.json({ ok: true }); // honeypot: bots fill every field
   const email = clean(b.email, 254).toLowerCase();
   if (!EMAIL.test(email)) return c.json({ error: 'Please enter a valid e-mail.' }, 400);
+  // already in, or automatic places left: nothing to wait for, just log in with this e-mail
+  const st = await standing(c.env, email);
+  if (st !== 'none') return c.json({ ok: true, open: true });
+  const removed = await c.env.DB.prepare("SELECT 1 AS r FROM members WHERE email = ?1 AND status = 'removed'").bind(email).first();
+  if (!removed && (await autoUsed(c.env)) < autoLimit(c.env, c.req.raw)) return c.json({ ok: true, open: true });
   const name = clean(b.name, 80), note = clean(b.note, 500), now = Date.now();
   const secret = c.env.ACCOUNT_SECRET ?? 'dev';
   const ip = bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(`seouk26/request-ip|${c.req.header('cf-connecting-ip') ?? 'local'}`))).slice(0, 32);
@@ -40,6 +48,10 @@ requestPublic.post('/', async (c) => {
   if (((open.results[0] as { n: number }).n) >= 500) return c.json({ error: 'Requests are closed for now. Try again later.' }, 503);
   await c.env.DB.prepare('INSERT INTO access_requests (id, email, name, note, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
     .bind(crypto.randomUUID(), email, name, note, ip, now).run();
+  await log(c.env, email, 'requested', null);
+  // tell the owner by e-mail, after answering (a mail problem never blocks the request)
+  const mail = notifyRequest(c.env, { email, name, note, at: now }, new URL(c.req.url).origin).catch(() => 'failed');
+  try { c.executionCtx.waitUntil(mail); } catch { await mail; }
   return c.json({ ok: true });
 });
 
@@ -47,15 +59,33 @@ requestPublic.post('/', async (c) => {
 export const requestOwner = new Hono<{ Bindings: RequestsEnv }>();
 requestOwner.use('*', async (c, next) => {
   const email = await accessEmail(c.req.raw, c.env);
-  const owners = (c.env.OWNER_EMAILS ?? '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-  if (!email || !owners.includes(email)) return c.json({ error: 'not found' }, 404);
+  if (!email || !ownersOf(c.env).includes(email)) {
+    if (c.req.method === 'GET' && c.req.path.replace(/\/$/, '') === '/api/requests') return c.json(null); // not the owner: nothing to show
+    return c.json({ error: 'not found' }, 404);
+  }
+  c.set('owner' as never, email as never);
   if (c.req.method !== 'GET' && c.req.header('x-seouk26') !== '1') return c.json({ error: 'bad request' }, 400);
   await next();
   c.header('cache-control', 'no-store');
 });
 requestOwner.get('/', async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT id, email, name, note, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 200").all();
-  return c.json({ requests: results, canApprove: !!(c.env.ACCESS_ADMIN_TOKEN && c.env.CF_ACCOUNT_ID && c.env.FRIENDS_POLICY_ID) });
+  const [req, mem, lg] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT id, email, name, note, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 200"),
+    c.env.DB.prepare('SELECT email, status, via, by_email, at FROM members ORDER BY at DESC LIMIT 500'),
+    c.env.DB.prepare('SELECT email, action, by_email, at FROM access_log ORDER BY at DESC, id DESC LIMIT 100'),
+  ]);
+  return c.json({ requests: req.results, members: mem.results, log: lg.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: true });
+});
+requestOwner.post('/member/:email/remove', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).toLowerCase();
+  if (ownersOf(c.env).includes(email)) return c.json({ error: "Owners can't be removed" }, 400);
+  await removeMember(c.env, email, c.get('owner' as never) as string);
+  return c.json({ ok: true });
+});
+requestOwner.post('/member/:email/restore', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).toLowerCase();
+  await admit(c.env, email, 'owner', c.get('owner' as never) as string);
+  return c.json({ ok: true });
 });
 
 /** Adds an e-mail to the testers' Access policy (no-op if it is already there). */
@@ -75,13 +105,13 @@ requestOwner.post('/:id/:action', async (c) => {
   if (action !== 'approve' && action !== 'dismiss') return c.json({ error: 'bad action' }, 400);
   const row = await c.env.DB.prepare("SELECT email FROM access_requests WHERE id = ?1 AND status = 'pending'").bind(id).first<{ email: string }>();
   if (!row) return c.json({ error: 'not found' }, 404);
+  const by = c.get('owner' as never) as string;
   if (action === 'approve') {
-    const auto = !!(c.env.ACCESS_ADMIN_TOKEN && c.env.CF_ACCOUNT_ID && c.env.FRIENDS_POLICY_ID);
-    if (auto) { try { await allowEmail(c.env, row.email); } catch (e) { console.error(e); return c.json({ error: "Couldn't add them to the sign-in list. Try again." }, 502); } }
-    await c.env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE id = ?1").bind(id, Date.now()).run();
-    return c.json({ ok: true, email: row.email, added: auto });
+    await admit(c.env, row.email, 'owner', by);
+    return c.json({ ok: true, email: row.email, added: true });
   }
   await c.env.DB.prepare('UPDATE access_requests SET status = ?2, decided_at = ?3 WHERE id = ?1').bind(id, 'dismissed', Date.now()).run();
+  await log(c.env, row.email, 'dismissed', by);
   return c.json({ ok: true, email: row.email });
 });
 

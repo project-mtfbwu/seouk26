@@ -91,8 +91,8 @@ const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = aw
 
   if (want('notes')) await clip(b, 'notes', async (p, mark) => {
     const id = await p.evaluate(() => window.__sk.createNote('note', {}).id);
-    await p.goto(URL + '#/item/' + id); await p.getByLabel('Title').waitFor(); await mark();
-    await tap(p, p.getByLabel('Title')); await p.keyboard.type('Weekend trip', { delay: 70 }); await p.keyboard.press('Enter');
+    await p.goto(URL + '#/item/' + id); await p.getByRole('textbox', { name: 'Title' }).waitFor(); await mark();
+    await p.waitForTimeout(400); await p.keyboard.type('Weekend trip', { delay: 70 }); await p.keyboard.press('Enter');
     await p.keyboard.type('[] Passport', { delay: 70 }); await p.keyboard.press('Enter');
     await p.keyboard.type('Charger', { delay: 70 }); await p.keyboard.press('Enter');
     await p.keyboard.type('Camera', { delay: 70 }); await p.waitForTimeout(500);
@@ -101,10 +101,11 @@ const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = aw
 
   if (want('tasks')) await clip(b, 'tasks', async (p, mark) => {
     await p.goto(URL + '#/tasks'); await p.locator('.tk-fab').waitFor(); await p.waitForTimeout(600); await mark();
-    for (const t of ['Call the dentist', 'Buy milk']) {
-      await tap(p, p.locator('.tk-fab')); await p.locator('#tk-new').waitFor();
-      await p.keyboard.type(t, { delay: 60 }); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+    await tap(p, p.locator('.tk-fab')); await p.locator('#tk-new').waitFor();
+    for (const t of ['Call the dentist tomorrow 10am', 'Buy milk']) {
+      await p.keyboard.type(t, { delay: 60 }); await p.waitForTimeout(500); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
     }
+    await p.keyboard.press('Escape'); await p.waitForTimeout(500);
     const done = p.locator('.tk-row', { hasText: 'Buy milk' }).getByRole('checkbox').first();
     if (await done.count()) await tap(p, done);
   });

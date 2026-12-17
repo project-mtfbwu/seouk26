@@ -165,16 +165,18 @@ async function restore(page, phrase) {
   // --- note (Apple Notes) and task list (Reminders) ---
   await page.goto(URL + '#/notes');
   await page.locator('.hdr .pill-btn').click();
-  await page.getByLabel('Title', { exact: true }).fill('Cloudflare migration plan');
-  await page.getByLabel('Body', { exact: true }).fill('Move sync from Supabase to D1.\nMedia goes to R2, encrypted client-side first.');
+  await page.getByRole('textbox', { name: 'Title' }).waitFor(); // first line is the title
+  await page.keyboard.type('Cloudflare migration plan\nMove sync from Supabase to D1.\nMedia goes to R2, encrypted client-side first.');
   await page.goto(URL + '#/tasks');
   await page.locator('.tk-tab.new').click();
   await page.fill('#tk-name', 'This week');
   await page.keyboard.press('Enter');
+  await page.click('.tk-addrow'); // rapid entry: Enter saves and the box stays open for the next one
   for (const t of ['Set up D1 database', 'Create R2 bucket', 'Deploy Worker', 'Install the PWA on my phone']) {
-    await page.click('.tk-addrow'); await page.fill('#tk-new', t); await page.keyboard.press('Enter');
+    await page.fill('#tk-new', t); await page.keyboard.press('Enter');
     await page.locator('.tk-title', { hasText: t }).waitFor();
   }
+  await page.keyboard.press('Escape');
   await page.getByRole('checkbox', { name: 'Set up D1 database' }).click();
   await page.waitForTimeout(300);
   await shot(page, '09-reminder-checking');
