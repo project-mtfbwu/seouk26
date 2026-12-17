@@ -11,7 +11,12 @@ const SECURITY: Record<string, string> = {
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
   'cross-origin-opener-policy': 'same-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-frame-options': 'DENY',
 };
+// The login page also loads Cloudflare's bot check (Turnstile).
+const TURNSTILE = 'https://challenges.cloudflare.com';
+const LOGIN_CSP = SECURITY['content-security-policy'].replace("script-src 'self'", `script-src 'self' ${TURNSTILE}`).replace("connect-src 'self'", `connect-src 'self' ${TURNSTILE}`) + `; frame-src ${TURNSTILE}`;
 const cache = new Map<string, Uint8Array>();
 const bytes = (path: string) => {
   let b = cache.get(path);
@@ -37,7 +42,8 @@ export default {
       path = '/index.html'; // single-page app fallback
     }
     const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : path === '/sw.js' || path === '/index.html' ? 'no-cache' : 'public, max-age=3600';
-    const headers: Record<string, string> = { ...SECURITY, 'content-type': ASSETS[path].type, 'cache-control': cacheControl, 'accept-ranges': 'bytes' };
+    const isLogin = /^\/login\/?$/.test(url.pathname);
+    const headers: Record<string, string> = { ...SECURITY, ...(isLogin ? { 'content-security-policy': LOGIN_CSP } : {}), 'content-type': ASSETS[path].type, 'cache-control': cacheControl, 'accept-ranges': 'bytes' };
     const all = bytes(path);
     // Safari plays a video only from a server that answers byte ranges.
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');

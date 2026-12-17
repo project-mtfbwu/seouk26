@@ -13,7 +13,38 @@ const post = async (path: string, body: object) => {
   return j;
 };
 
+type TS = { render(el: HTMLElement, o: object): string; reset(id: string): void; getResponse(id: string): string | undefined };
+const turnstile = () => (window as unknown as { turnstile?: TS }).turnstile;
+
+// Cloudflare Turnstile: a bot check that most people never see.
+function useHumanCheck() {
+  const box = useRef<HTMLDivElement>(null);
+  const id = useRef<string | undefined>(undefined);
+  const [need, setNeed] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void fetch('/api/login/config').then((r) => r.json()).then((j: { sitekey?: string | null }) => {
+      if (gone || !j.sitekey) return;
+      setNeed(true);
+      const draw = () => { if (!gone && box.current && turnstile() && !id.current) id.current = turnstile()!.render(box.current, { sitekey: j.sitekey, action: 'login', appearance: 'interaction-only', theme: 'auto' }); };
+      if (turnstile()) return draw();
+      const sc = document.createElement('script');
+      sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true; sc.onload = draw;
+      document.head.appendChild(sc);
+    }).catch(() => {});
+    return () => { gone = true; };
+  }, []);
+  const token = async () => {
+    if (!need) return undefined;
+    for (let i = 0; i < 40; i++) { const t = id.current && turnstile()?.getResponse(id.current); if (t) return t; await new Promise((r) => setTimeout(r, 250)); }
+    return undefined;
+  };
+  const reset = () => { if (id.current) turnstile()?.reset(id.current); };
+  return { box, token, reset };
+}
+
 export function Login() {
+  const human = useHumanCheck();
   const [email, setEmail] = useState(() => new URLSearchParams(location.search).get('email') ?? localStorage.getItem('sk:last-email') ?? '');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [code, setCode] = useState('');
@@ -28,7 +59,7 @@ export function Login() {
   const send = async () => {
     setBusy(true); setErr('');
     try {
-      const j = await post('start', { email });
+      const j = await post('start', { email, human: await human.token() }).finally(human.reset);
       localStorage.setItem('sk:last-email', email.trim().toLowerCase());
       if (j.devCode) (window as unknown as { __devCode?: string }).__devCode = j.devCode; // local tests only
       setStep('code'); setCode(''); setWait(30);
@@ -77,6 +108,7 @@ export function Login() {
             <p className="land-small">Not there? Check spam or promotions.</p>
           </form>
         )}
+        <div ref={human.box} className="login-human" />
       </section>
       <footer className="land-foot"><a href="/">seouk26</a> · a.journal.loop</footer>
     </main>

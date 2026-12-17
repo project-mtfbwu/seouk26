@@ -16,6 +16,8 @@ export type LoginEnv = {
   ACCOUNT_SECRET?: string;
   ACCESS_DEV?: string;
   NOTIFY_FROM?: string;
+  TURNSTILE_SITEKEY?: string;
+  TURNSTILE_SECRET?: string;
   MAILER?: { send(m: unknown): Promise<unknown> };
 };
 
@@ -82,10 +84,29 @@ loginRoutes.use('*', async (c, next) => {
 });
 
 /** Step 1: send a code. Always answers the same way, known e-mail or not. */
+// Cloudflare Turnstile: proves a person (not a script) asked for the code.
+// https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+async function humanCheck(env: LoginEnv, req: Request, token: unknown): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET) return env.ACCESS_DEV === '1'; // only local tests skip it
+  if (typeof token !== 'string' || !token || token.length > 2048) return false;
+  const form = new FormData();
+  form.append('secret', env.TURNSTILE_SECRET);
+  form.append('response', token);
+  const ip = req.headers.get('cf-connecting-ip'); if (ip) form.append('remoteip', ip);
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+    const j = (await r.json()) as { success?: boolean; hostname?: string; action?: string };
+    return j.success === true && (j.action ?? 'login') === 'login';
+  } catch { return false; }
+}
+
+loginRoutes.get('/config', (c) => c.json({ sitekey: c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITEKEY ?? null : null }));
+
 loginRoutes.post('/start', async (c) => {
-  const b = (await c.req.json().catch(() => ({}))) as { email?: unknown };
+  const b = (await c.req.json().catch(() => ({}))) as { email?: unknown; human?: unknown };
   const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
   if (!EMAIL.test(email)) return c.json({ error: 'That doesn’t look like an e-mail address.' }, 400);
+  if (!(await humanCheck(c.env, c.req.raw, b.human))) return c.json({ error: 'Couldn’t check you’re a person. Try again.', human: true }, 403);
   const now = Date.now(), hour = now - 3600e3, ip = ipHash(c.env, c.req.raw);
   const [last, byEmail, byIp] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT sent_at FROM login_codes WHERE email = ?1').bind(email),
