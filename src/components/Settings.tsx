@@ -1,5 +1,6 @@
 import { logOut, useAccount } from '../lib/account';
 import { LockGroup } from './PrivacyLock';
+import { RequestsGroup } from './Requests';
 import { useEffect, useState } from 'react';
 import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
@@ -76,6 +77,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
             <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out? Your journal stays in your account; sign in again to open it.')) logOut(); }} chevron />
           </Group>
         )}
+        {acct?.signedIn && <RequestsGroup />}
         <LockGroup Group={Group} Row={Row} />
         <Group title="Recovery phrase" foot="Your spare key. Write it down and keep it safe.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />

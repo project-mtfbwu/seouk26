@@ -79,6 +79,7 @@ accountRoutes.use('*', async (c, next) => { await next(); c.header('cache-contro
 
 accountRoutes.get('/', async (c) => {
   const email = await accessEmail(c.req.raw, c.env);
+  if (!email && c.env.ACCESS_DEV === '1' && /(?:^|;\s*)dev_access_gate=1/.test(c.req.header('cookie') ?? '')) return c.redirect('/cdn-cgi/access/login', 302);
   if (!email) return c.json({ signedIn: false });
   const k = keys(c.env);
   const row = await c.env.DB.prepare('SELECT sealed, passkeys FROM accounts WHERE id = ?').bind(k.id(email)).first<{ sealed: string; passkeys: string | null }>();

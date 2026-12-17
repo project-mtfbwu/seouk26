@@ -9,7 +9,7 @@ import { createPasskey, type Lock, usePasskey, unwrap, wrap } from '../crypto/pa
 import { getState, lock, storedPhrase, unlock } from './store';
 
 /** phrase: the server's readable copy (custodial). lock: set once locked with a passkey; then phrase is null. */
-export interface Account { signedIn: boolean; email?: string; phrase?: string | null; lock?: Lock | null }
+export interface Account { signedIn: boolean; email?: string; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
 let acct: Account | null = null;
 let conflict: { account: string; device: string } | null = null;
 let gate = false; // a passkey-locked account that this device hasn't opened yet
@@ -21,15 +21,13 @@ export const usePasskeyGate = () => useSyncExternalStore((l) => { ls.add(l); ret
 
 async function fetchAccount(): Promise<Account | null> {
   try {
-    const r = await fetch('/api/account', { headers: { 'x-seouk26': '1' }, cache: 'no-store', credentials: 'same-origin' });
+    // Cloudflare Access answers a signed-out visitor with a redirect to its login page.
+    const r = await fetch('/api/account', { headers: { 'x-seouk26': '1' }, cache: 'no-store', credentials: 'same-origin', redirect: 'manual' });
+    if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) return { signedIn: false, gated: true };
     if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return null;
-    sessionStorage.removeItem('sk:reauth');
     return (await r.json()) as Account;
   } catch {
-    // An expired sign-in turns API calls into a cross-site redirect to the login page, which
-    // fetch reports as a network error. Online, reload once so the page itself goes through login.
-    if (navigator.onLine && !sessionStorage.getItem('sk:reauth')) { sessionStorage.setItem('sk:reauth', '1'); location.reload(); }
-    return null;
+    return null; // offline: open what this device has
   }
 }
 async function savePhrase(phrase: string, replace = false) {
@@ -132,4 +130,23 @@ export async function openWithPhrase(input: string) {
   if (getState().keys) lock();
   await unlock(phrase, true);
   gate = false; emit();
+}
+
+/** The owner's pending access requests; null for anyone else. */
+export interface AccessRequest { id: string; email: string; name: string; note: string; created_at: number }
+export async function loadRequests(): Promise<{ requests: AccessRequest[]; canApprove: boolean } | null> {
+  try {
+    const r = await fetch('/api/requests', { headers: { 'x-seouk26': '1' }, cache: 'no-store', redirect: 'manual' });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+export async function decideRequest(id: string, action: 'approve' | 'dismiss') {
+  const r = await fetch(`/api/requests/${encodeURIComponent(id)}/${action}`, { method: 'POST', headers: { 'x-seouk26': '1' } });
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `Failed (${r.status})`);
+}
+export async function requestAccess(f: { email: string; name: string; note: string; website: string }) {
+  const r = await fetch('/api/request', { method: 'POST', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify(f) });
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? 'Something went wrong. Try again.');
 }

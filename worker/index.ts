@@ -3,6 +3,7 @@ import { verifyRequest } from './auth';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
 import { accountRoutes, type AccountEnv } from './account';
+import { edgeRedirect, requestOwner, requestPublic, type RequestsEnv } from './requests';
 import { eraseShares, SHARE_FRAME_CSP, SHARE_PAGE, shareHtml, shareOwnerRoutes, sharePublicRoutes, sweepShares } from './share';
 
 type Env = {
@@ -11,7 +12,7 @@ type Env = {
   ASSETS: Fetcher;
   MEDIA_QUOTA_BYTES: string;
   MAX_BLOB_BYTES: string;
-} & AiEnv & PushEnv & AccountEnv;
+} & AiEnv & PushEnv & AccountEnv & RequestsEnv;
 type Vars = { pubkey: string; body: Uint8Array };
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -23,12 +24,15 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
 app.get('/health', (c) => c.json({ ok: true }));
 // Sign-in (Cloudflare Access): authenticated by the Access JWT, not the phrase key.
 app.route('/account', accountRoutes);
+// The front page's access requests (public) and the owner's list (signed-in owner only).
+app.route('/request', requestPublic);
+app.route('/requests', requestOwner);
 // Share-link viewer: public on purpose. It serves ciphertext; the key is only in the link's #fragment.
 app.route('/s', sharePublicRoutes());
 
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
-  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path.startsWith('/api/s/')) return next();
+  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
   const isMediaUpload = c.req.method === 'PUT' && (c.req.path.startsWith('/api/blobs/') || c.req.path.startsWith('/api/shares/'));
   let body: Uint8Array = new Uint8Array();
   if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
@@ -179,6 +183,7 @@ export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, en
 };
 export default {
   async fetch(req, env, ctx) {
+    const early = edgeRedirect(req); if (early) return early;
     const url = new URL(req.url);
     const m = url.pathname.match(SHARE_PAGE);
     if (m && req.method === 'GET') {

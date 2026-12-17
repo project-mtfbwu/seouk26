@@ -1,6 +1,6 @@
 # seouk26 beta: how to start, and who can see what
 
-**Link:** https://seouk26.project-mtfbwu.workers.dev
+**Link:** https://seouk26.com
 
 ## Start (2 minutes)
 

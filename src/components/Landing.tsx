@@ -1,0 +1,95 @@
+/**
+ * The front page for visitors who aren't signed in: what the app is, a peek at it, Log in
+ * (Cloudflare Access: e-mail, then a one-time code) and a short form to ask for an account.
+ */
+import { useState } from 'react';
+import { ArrowRight, Check, Lock, LogIn, Mic, NotebookPen, Share2 } from 'lucide-react';
+import { requestAccess } from '../lib/account';
+
+const SHOTS = [
+  { src: '/landing/journal.webp', alt: 'The journal: a voice note with its waveform and a written entry', cap: 'Talk instead of typing', icon: <Mic aria-hidden /> },
+  { src: '/landing/notes.webp', alt: 'A note with a checklist, a heading and bullet points', cap: 'Notes and checklists', icon: <NotebookPen aria-hidden /> },
+  { src: '/landing/share.webp', alt: 'A share card with a big streak number and a ring of words', cap: 'Share your day', icon: <Share2 aria-hidden /> },
+];
+
+export function Landing() {
+  const [open, setOpen] = useState(false);
+  return (
+    <main className="land">
+      <header className="land-top">
+        <a className="land-brand" href="/"><img src="/icons/icon-192.png" alt="" width={32} height={32} /><b>seouk26</b><span>a.journal.loop</span></a>
+        <a className="land-login-link" href="/login">Log in</a>
+      </header>
+
+      <section className="land-hero">
+        <h1>Your private journal.</h1>
+        <p>Voice notes, video logs, notes, tasks and habits. Encrypted on your phone.</p>
+        <div className="land-cta">
+          <a className="btn-primary land-btn" href="/login"><LogIn aria-hidden /> Log in</a>
+          <button className="btn-ghost land-btn" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('request')?.scrollIntoView({ behavior: 'smooth' }), 30); }}>Request access <ArrowRight aria-hidden /></button>
+        </div>
+        <p className="land-small"><Lock aria-hidden /> Log in with your e-mail. We send you a one-time code.</p>
+      </section>
+
+      <section className="land-shots" aria-label="A look inside" tabIndex={0}>
+        {SHOTS.map((s) => (
+          <figure key={s.src}>
+            <div className="land-phone"><img src={s.src} alt={s.alt} loading="lazy" width={390} height={844} /></div>
+            <figcaption>{s.icon}{s.cap}</figcaption>
+          </figure>
+        ))}
+      </section>
+
+      <section id="request" className="land-request">
+        {open ? <RequestForm /> : (
+          <>
+            <h2>New here?</h2>
+            <p>seouk26 is invite-only for now.</p>
+            <button className="btn-primary land-btn" onClick={() => setOpen(true)}>Request access</button>
+          </>
+        )}
+      </section>
+
+      <footer className="land-foot">seouk26 · a.journal.loop · end-to-end encrypted</footer>
+    </main>
+  );
+}
+
+function RequestForm() {
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const [website, setWebsite] = useState(''); // honeypot, hidden from people
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+  if (sent) return (
+    <div className="land-sent" role="status">
+      <span className="land-sent-ico"><Check aria-hidden /></span>
+      <h2>Request sent</h2>
+      <p>Once you're approved, log in here with <b>{email}</b>.</p>
+      <a className="btn-ghost land-btn" href="/login">Log in</a>
+    </div>
+  );
+  return (
+    <form className="land-form" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true); setErr('');
+      try { await requestAccess({ email, name, note, website }); setSent(true); } catch (x) { setErr(x instanceof Error ? x.message : 'Something went wrong.'); }
+      setBusy(false);
+    }}>
+      <h2>Request access</h2>
+      <label className="field"><span>E-mail</span>
+        <input type="email" required autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+      </label>
+      <label className="field"><span>Name <i>(optional)</i></span>
+        <input autoComplete="name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="field"><span>What would you use it for? <i>(optional)</i></span>
+        <textarea rows={3} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      <label className="land-hp" aria-hidden>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
+      {err && <p className="welcome-err" role="alert">{err}</p>}
+      <button className="btn-primary land-btn" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
+    </form>
+  );
+}
