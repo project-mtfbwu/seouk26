@@ -9,7 +9,7 @@ import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle
 import { useStore } from '../lib/store';
 import { VideoTrim, videoDuration } from './VideoTrim';
 import { useHabitData } from '../lib/habitStore';
-import { ditherPixels, lines, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
+import { LOOKS, SCRIM, ditherPixels, gradePixels, lines, type Look, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
 import { today as todayYmd } from '../lib/calendar';
 import { toast } from '../lib/ui';
 import { back } from '../lib/router';
@@ -75,8 +75,8 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { fmt: Format; style?: Style; accent?: string; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
-interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
+interface Opts { fmt: Format; style?: Style; accent?: string; look?: Look; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; scrim: number; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
 const isLight = (hex: string) => lum(hex) > 0.3;
@@ -100,8 +100,16 @@ function paintBg(c: Ctx) {
     const sm = scratch('bg', W / PX, H / PX);
     const sx = sm.getContext('2d', { willReadFrequently: true })!;
     cover(sx, o.img, sm.width, sm.height);
-    const d = sx.getImageData(0, 0, sm.width, sm.height); ditherPixels(d.data, sm.width, sm.height, 4); sx.putImageData(d, 0, 0);
+    const d = sx.getImageData(0, 0, sm.width, sm.height); gradePixels(d.data, o.look ?? 'dim'); ditherPixels(d.data, sm.width, sm.height, 4); sx.putImageData(d, 0, 0);
     ctx.imageSmoothingEnabled = false; ctx.drawImage(sm, 0, 0, W, H); ctx.imageSmoothingEnabled = true;
+  } else if (o.look === 'vivid' || o.look === 'pastel' || o.look === 'story') {
+    // a video regrades every frame, so it is graded at half size (still sharp enough under the card)
+    const k = o.img instanceof HTMLVideoElement ? 2 : 1;
+    const sm = scratch('grade', Math.round(W / k), Math.round(H / k));
+    const sx = sm.getContext('2d', { willReadFrequently: true })!;
+    cover(sx, o.img, sm.width, sm.height);
+    const d = sx.getImageData(0, 0, sm.width, sm.height); gradePixels(d.data, o.look); sx.putImageData(d, 0, 0);
+    ctx.drawImage(sm, 0, 0, W, H);
   } else cover(ctx, o.img, W, H);
 }
 /** Grain, so flat colour reads as printed paper. */
@@ -115,7 +123,7 @@ function drawFrame(c: Ctx) {
   const { ctx, W, H, o, acc, ink } = c;
   paintBg(c);
   const g = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.62);
-  g.addColorStop(0, 'rgba(0,0,0,.68)'); g.addColorStop(0.7, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,.2)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const sc = c.scrim; g.addColorStop(0, `rgba(0,0,0,${0.68 * sc})`); g.addColorStop(0.7, `rgba(0,0,0,${0.45 * sc})`); g.addColorStop(1, `rgba(0,0,0,${0.2 * sc})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const m = 54, sw = 26, r = 34, sq = o.fmt === 'square';
   ctx.strokeStyle = acc; ctx.lineWidth = sw; rr(ctx, m + sw / 2, m + sw / 2, W - 2 * m - sw, H - 2 * m - sw, r); ctx.stroke();
   const head = o.stats.title.toUpperCase();
@@ -220,7 +228,7 @@ function drawHandset(c: Ctx) {
 function drawSignal(c: Ctx) {
   const { ctx, W, H, o, acc } = c, sq = o.fmt === 'square', story = o.fmt === 'story';
   paintBg(c);
-  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `rgba(0,0,0,${0.5 * c.scrim})`; ctx.fillRect(0, 0, W, H);
   const rnd = seeded(o.stats.range.from + o.fmt), P = 66;
   ctx.fillStyle = acc; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 8;
   const plus = (x: number, y: number) => { ctx.fillRect(x - 18, y - 3, 36, 6); ctx.fillRect(x - 3, y - 18, 6, 36); };
@@ -303,9 +311,9 @@ function drawPoster(c: Ctx) {
 function drawClassic(c: Ctx) {
   const { ctx, W, H, o } = c;
   paintBg(c);
-  let g = ctx.createLinearGradient(0, 0, 0, H * 0.32); g.addColorStop(0, 'rgba(0,0,0,.62)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  let g = ctx.createLinearGradient(0, 0, 0, H * 0.32); g.addColorStop(0, `rgba(0,0,0,${0.62 * c.scrim})`); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.32);
-  g = ctx.createLinearGradient(0, H * 0.38, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.45, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,.82)');
+  g = ctx.createLinearGradient(0, H * 0.38, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.45, `rgba(0,0,0,${0.55 * c.scrim})`); g.addColorStop(1, `rgba(0,0,0,${0.82 * c.scrim})`);
   ctx.fillStyle = g; ctx.fillRect(0, H * 0.38, W, H * 0.62);
   const { sans, mono } = c, P = 72, cream = c.acc;
   ctx.textBaseline = 'alphabetic'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
@@ -343,7 +351,7 @@ export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const acc = o.accent ?? '#fff4dc';
   const sans = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
   const c: Ctx = {
-    ctx, W, H, o, acc, ink: isLight(acc) ? '#141414' : '#ffffff', sans,
+    ctx, W, H, o, acc, scrim: SCRIM[o.look ?? 'dim'], ink: isLight(acc) ? '#141414' : '#ffffff', sans,
     heavy: `"Arial Black", "Helvetica Neue", Inter, Roboto, ${sans}`,
     serif: 'Didot, "Bodoni 72", "Times New Roman", "Noto Serif", Georgia, serif',
     mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
@@ -423,6 +431,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [fmt, setFmt] = useState<Format>('story');
   const [style, setStyle] = useState<Style>('frame');
   const [accent, setAccent] = useState<Accent>('yellow');
+  const [look, setLook] = useState<Look>('dim');
   const accentHex = ACCENTS.find((a) => a.id === accent)!.c;
   const [bg, setBg] = useState(() => BACKGROUNDS[Math.floor(Math.random() * BACKGROUNDS.length)].id);
   const [photo, setPhoto] = useState<string>();
@@ -473,7 +482,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [icon, setIcon] = useState<HTMLImageElement>();
   useEffect(() => { void loadImg('/icon.svg').then(setIcon).catch(() => undefined); }, []);
   const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
-  optsRef.current = { fmt, style, accent: accentHex, icon, dither: ditherPhoto, stats: shown, tiles, line };
+  optsRef.current = { fmt, style, accent: accentHex, look, icon, dither: ditherPhoto, stats: shown, tiles, line };
   const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
   // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
@@ -499,10 +508,10 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' || bg === 'video' ? BACKGROUNDS[0].id : bg}.jpg`;
     void Promise.all([loadImg(src), loadImg('/icon.svg').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
-      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
+      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, look, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
     return () => { live = false; };
-  }, [fmt, style, accentHex, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fmt, style, accentHex, look, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const imageBlob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
@@ -629,6 +638,16 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
             ))}
           </div>
 
+
+          <h3 className="sh-h" id="sh-look-h">Look</h3>
+          <div className="sh-looks" role="radiogroup" aria-labelledby="sh-look-h">
+            {LOOKS.map((l) => (
+              <button key={l.id} role="radio" aria-checked={look === l.id} className={look === l.id ? 'on' : ''} title={l.hint} onClick={() => setLook(l.id)}>
+                <i className={`sh-look-sw ${l.id}`} style={{ '--sw-img': `url(/share/${BACKGROUNDS[0].id}.jpg) center / cover` } as React.CSSProperties} aria-hidden />{l.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">{LOOKS.find((l) => l.id === look)!.hint}.</p>
 
           <h3 className="sh-h"><label htmlFor="sh-title">Title</label></h3>
           <div className="sh-line">

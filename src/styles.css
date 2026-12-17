@@ -1506,3 +1506,13 @@ html.embed, html.embed body { background: transparent; }
 .vtrim-h b::after { content: ''; display: block; width: 2px; height: 16px; margin: 17px auto 0; border-radius: 1px; background: #fff; }
 .vtrim-t { display: flex; gap: 10px; align-items: baseline; margin: 8px 14px 0; font-size: var(--size-sm); font-variant-numeric: tabular-nums; }
 .vtrim-t b { margin-left: auto; }
+/* share card looks (colour grades) */
+.sh-looks { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+.sh-looks button { flex: none; display: grid; justify-items: center; gap: 6px; min-width: 72px; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: var(--fg-default); font: inherit; font-size: var(--size-sm); cursor: pointer; }
+.sh-look-sw { width: 56px; height: 56px; border-radius: 12px; border: 2px solid transparent; background: var(--sw-img, linear-gradient(135deg, #2b6cb0, #e07a3f 55%, #f6c445)); }
+.sh-looks button.on .sh-look-sw { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg-app) inset; }
+.sh-looks button.on { font-weight: 700; }
+.sh-look-sw.dim { filter: brightness(.55); }
+.sh-look-sw.vivid { filter: saturate(1.9) contrast(1.2); }
+.sh-look-sw.pastel { filter: saturate(.6) contrast(.7) brightness(1.18) sepia(.12) hue-rotate(-10deg); }
+.sh-look-sw.story { filter: sepia(.35) saturate(1.25) hue-rotate(-12deg) contrast(.92); }

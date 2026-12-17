@@ -97,3 +97,42 @@ export function ditherPixels(px: Uint8ClampedArray, w: number, h: number, levels
     }
   }
 }
+
+/** Colour looks for the share card background, as per-pixel grades (a small "LUT" in code). */
+export type Look = 'none' | 'dim' | 'vivid' | 'pastel' | 'story';
+export const LOOKS: { id: Look; label: string; hint: string }[] = [
+  { id: 'none', label: 'None', hint: 'The picture as it is, no overlay' },
+  { id: 'dim', label: 'Low light', hint: 'Darkened so the words stand out' },
+  { id: 'vivid', label: 'Vivid', hint: 'Punchy, oversaturated, music-video colour' },
+  { id: 'pastel', label: 'Pastel', hint: 'Soft, faded, candy colours' },
+  { id: 'story', label: 'Storybook', hint: 'Warm pinks and mustard, flat and symmetrical-film style' },
+];
+const clamp8 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+const curve = (f: (x: number) => number) => Uint8ClampedArray.from({ length: 256 }, (_, i) => clamp8(Math.round(f(i / 255) * 255)));
+const GRADES: Partial<Record<Look, { sat: number; r: Uint8ClampedArray; g: Uint8ClampedArray; b: Uint8ClampedArray; tint?: [number, number, number, number] }>> = (() => {
+  const vivid = (x: number) => 0.5 + (x - 0.5) * 1.22 + 0.04; // contrast around mid-grey, a little brighter
+  return {
+    // music video: strong saturation, contrast, a little lift in the mids
+    vivid: { sat: 1.75, r: curve(vivid), g: curve(vivid), b: curve((x) => vivid(x) + 0.02) },
+    // pastel: lifted blacks, low contrast, desaturated, washed pink-mint
+    pastel: { sat: 0.55, r: curve((x) => 0.40 + x * 0.60), g: curve((x) => 0.38 + x * 0.58), b: curve((x) => 0.40 + x * 0.58), tint: [255, 200, 220, 0.16] },
+    // storybook: warm salmon highlights, mustard mids, blue pulled down, slightly faded
+    story: { sat: 1.05, r: curve((x) => 0.14 + x * 0.90), g: curve((x) => 0.09 + x * 0.80), b: curve((x) => 0.10 + x * 0.42), tint: [238, 168, 124, 0.20] },
+  };
+})();
+/** How much of the darkening overlay each look keeps, so the words stay readable. */
+export const SCRIM: Record<Look, number> = { none: 0, dim: 1, vivid: 0.45, pastel: 0.28, story: 0.38 };
+/** Applies a look to RGBA pixels in place. 'none' and 'dim' leave the colours alone. */
+export function gradePixels(px: Uint8ClampedArray, look: Look) {
+  const g = GRADES[look]; if (!g) return;
+  const { sat, r: R, g: G, b: B, tint } = g;
+  const [tr, tg, tb, ta] = tint ?? [0, 0, 0, 0];
+  for (let i = 0; i < px.length; i += 4) {
+    let r = px[i], gg = px[i + 1], b = px[i + 2];
+    const l = 0.299 * r + 0.587 * gg + 0.114 * b;
+    r = l + (r - l) * sat; gg = l + (gg - l) * sat; b = l + (b - l) * sat;
+    r = R[clamp8(r | 0)]; gg = G[clamp8(gg | 0)]; b = B[clamp8(b | 0)];
+    if (ta) { r += (tr - r) * ta; gg += (tg - gg) * ta; b += (tb - b) * ta; }
+    px[i] = r; px[i + 1] = gg; px[i + 2] = b;
+  }
+}
