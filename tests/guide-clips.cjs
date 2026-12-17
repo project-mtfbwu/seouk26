@@ -125,6 +125,61 @@ const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = aw
     await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; });
   });
 
+
+  const MEDIA = process.env.CLIP_MEDIA || path.join(TMP, 'media');
+  if (want('share-photo')) await clip(b, 'share-photo', async (p, mark) => {
+    await p.goto(URL + '#/share'); await p.waitForTimeout(1500); await mark();
+    await tap(p, p.getByRole('tab', { name: /Photo/ }));
+    await p.locator('.sh-photo input[type=file]').first().setInputFiles(path.join(MEDIA, 'photo.jpg')); await p.waitForTimeout(1500);
+    await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; }); await p.waitForTimeout(400);
+    for (const s of ['Poster', 'Orbit']) { const r = p.getByRole('radio', { name: s }); if (await r.count()) { await tap(p, r); await p.waitForTimeout(1000); } }
+    await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; });
+  });
+
+  if (want('share-video')) await clip(b, 'share-video', async (p, mark) => {
+    await p.goto(URL + '#/share'); await p.waitForTimeout(1500); await mark();
+    await tap(p, p.getByRole('tab', { name: /Video/ }));
+    await p.locator('.sh-photo input[type=file]').first().setInputFiles(path.join(MEDIA, 'walk.mp4'));
+    await p.locator('.vt, [class*=trim]').first().waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(2500);
+    const frame = p.getByRole('slider').first();
+    if (await frame.count()) { await frame.focus(); for (let k = 0; k < 6; k++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(250); } }
+    await p.waitForTimeout(600);
+    await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTo({ top: 0, behavior: 'smooth' }); });
+    await p.waitForTimeout(2800);
+  });
+
+  if (want('share-link')) await clip(b, 'share-link', async (p, mark) => {
+    await p.goto(URL + '#/journal'); await p.waitForTimeout(800);
+    const id = await p.evaluate(() => window.__sk.getState().notes.find((n) => n.kind === 'journal' && n.body.startsWith('Coffee')).id);
+    await p.goto(URL + '#/item/' + id); await p.getByRole('button', { name: 'More' }).waitFor(); await p.waitForTimeout(600); await mark();
+    await tap(p, p.getByRole('button', { name: 'More' }));
+    await tap(p, p.getByRole('menuitem', { name: /Share link/ })); await p.waitForTimeout(700);
+    await tap(p, p.getByRole('button', { name: '7 days' }).first()).catch(() => {});
+    await tap(p, p.getByRole('button', { name: /^Create link$/ }));
+    await p.getByRole('button', { name: 'Copy embed code' }).first().waitFor({ timeout: 20000 }); await p.waitForTimeout(800);
+  });
+
+  if (want('ask')) await clip(b, 'ask', async (p, mark) => {
+    const OV = 'A steady week. You started Monday with a plan for three meetings and a catch-up with your developer [1]. The investor call on Tuesday went well, but the demo crashed [2], so Wednesday became a bug day. You fixed the login on Thursday and shipped it [3]. Friday you took the afternoon off to recharge, and called it the best decision of the week [4].';
+    const ANS = 'You showed up more this month: 22 days with an entry, up from 15. Speaking practice went from 9 days to 17. Moods were steadier, with fewer low days mid-week. The one thing that slipped was the gym.';
+    await p.route('**/api/ai/overview', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: OV }) }));
+    await p.route('**/api/ai/chat', async (r) => { await new Promise((x) => setTimeout(x, 700)); r.fulfill({ status: 200, contentType: 'text/event-stream', body: ANS.split(/(?<= )/).map((w) => `data: ${JSON.stringify({ response: w })}\n\n`).join('') + 'data: [DONE]\n\n' }); });
+    await p.route('**/api/ai/embed', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ vectors: [], dims: 0 }) }));
+    await p.evaluate(() => { window.__sk.setAi({ enabled: true });
+      const s = window.__sk, now = Date.now(), D = 864e5;
+      const days = ['Office today. Three meetings, then a catch-up with my developer.', 'Investor call went well. Demo crashed though.', 'Bugs all day. Annoying.', 'Fixed the login bug, it was a time zone thing. Shipped!', 'Took the afternoon off to recharge. Best call I made.'];
+      days.forEach((t, k) => s.createNote('journal', { body: t, mood: ['🙂', '😊', '😕', '😄', '😊'][k], createdAt: now - (5 - k) * D }));
+    });
+    await p.goto(URL + '#/ask'); await p.waitForTimeout(900); await mark();
+    await tap(p, p.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'This week' }));
+    await p.getByText('A steady week', { exact: false }).first().waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(3000);
+    await p.evaluate(() => { location.hash = '#/ask/chat'; }); await p.waitForTimeout(900);
+    const box = p.locator('#ask-q'); await tap(p, box);
+    await box.pressSequentially('How did this month compare with last month?', { delay: 45 });
+    await tap(p, p.getByRole('button', { name: 'Send' }));
+    await p.getByText('22 days', { exact: false }).first().waitFor({ timeout: 15000 }).catch(() => {}); await p.waitForTimeout(2500);
+  });
+
   for (const name of ['key', 'seal']) if (want(name)) await clip(b, name, async (p, mark) => {
     await p.goto('file://' + path.resolve(`tests/explainers/${name}.html`)); await p.waitForLoadState('load'); await mark();
     await p.waitForFunction(() => window.__done, null, { timeout: 30000 });

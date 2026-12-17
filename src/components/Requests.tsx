@@ -1,6 +1,6 @@
 /**
- * The owner's access requests: a notice in the Journal when someone is waiting, and the list
- * in Settings to approve (adds them to the sign-in list) or dismiss.
+ * The owner's access requests: a notice in the Journal when someone is waiting, and the lists
+ * on the Admin page to approve, dismiss, remove, with a log.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Check, RotateCcw, UserMinus, UserPlus, X } from 'lucide-react';
@@ -12,6 +12,7 @@ let state: RequestsState | null = null;
 const ls = new Set<() => void>();
 const emit = () => ls.forEach((l) => l());
 let loading: Promise<void> | null = null;
+export function refreshRequests() { return refresh(); }
 function refresh() { loading ??= loadRequests().then((r) => { state = r; emit(); }).finally(() => { loading = null; }); return loading; }
 const useRequests = () => useSyncExternalStore((l) => { ls.add(l); return () => ls.delete(l); }, () => state);
 
@@ -22,7 +23,7 @@ export function RequestsNudge() {
   const n = s?.requests.length ?? 0;
   if (!n) return null;
   return (
-    <button className="req-nudge" onClick={() => go({ name: 'settings' })}>
+    <button className="req-nudge" onClick={() => go({ name: 'admin' })}>
       <UserPlus aria-hidden /><span><b>{n} {n === 1 ? 'person wants' : 'people want'} to join</b> · Review</span>
     </button>
   );
@@ -81,7 +82,7 @@ export function RequestsGroup() {
           </div>
         ))}
       </div>
-      <p>{!s.canApprove ? 'Login codes only go to e-mails on your Cloudflare sign-in list, so new people use Request access and wait here. ' : ''}{left > 0 ? `The next ${left} ${left === 1 ? 'person who logs in joins' : 'people who log in join'} automatically (${s.auto.used} of ${s.auto.limit} used). You get an e-mail each time.` : `All ${s.auto.limit} automatic places are used. New people wait here for you, and you get an e-mail.`} Everyone starts with an empty journal of their own.</p>
+      <p>{left > 0 ? `The next ${left} ${left === 1 ? 'person who logs in joins' : 'people who log in join'} automatically (${s.auto.used} of ${s.auto.limit} used). You get an e-mail each time.` : `All ${s.auto.limit} automatic places are used. New people wait here for you, and you get an e-mail.`} Everyone starts with an empty journal of their own.</p>
 
     </div>
     <div className="ios-group">

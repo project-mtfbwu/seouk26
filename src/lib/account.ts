@@ -10,7 +10,7 @@ import { getState, lock, storedPhrase, unlock } from './store';
 /** An old passkey lock (retired): the journal's public key. Unlocked again with the recovery phrase. */
 export interface Lock { pub: string }
 /** phrase: the server's copy of the journal key. lock: only on journals locked with the retired passkey feature. */
-export interface Account { signedIn: boolean; email?: string; /** signed in but not let in yet */ waiting?: boolean; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
+export interface Account { signedIn: boolean; email?: string; /** the owner: sees the Admin tab */ owner?: boolean; /** signed in but not let in yet */ waiting?: boolean; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
 let acct: Account | null = null;
 let conflict: { account: string; device: string } | null = null;
 let gate = false; // an old passkey-locked account that this device can't open by itself
@@ -101,6 +101,11 @@ export interface LogLine { email: string; action: string; by_email: string | nul
 export interface RequestsState { requests: AccessRequest[]; members: Member[]; log: LogLine[]; auto: { used: number; limit: number }; canApprove: boolean }
 export async function memberAction(email: string, action: 'remove' | 'restore') {
   const r = await fetch(`/api/requests/member/${encodeURIComponent(email)}/${action}`, { method: 'POST', headers: { 'x-seouk26': '1' } });
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `Failed (${r.status})`);
+}
+export async function addMember(email: string) {
+  const r = await fetch('/api/requests/member/add', { method: 'POST', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify({ email }) });
   const j = (await r.json().catch(() => ({}))) as { error?: string };
   if (!r.ok) throw new Error(j.error ?? `Failed (${r.status})`);
 }

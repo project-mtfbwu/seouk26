@@ -1,6 +1,6 @@
 import { ShareCardView } from './ShareCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle } from 'lucide-react';
+import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle, ShieldCheck } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
 import type { Attachment } from '../lib/types';
 import { go, useRoute, type Route } from '../lib/router';
@@ -19,12 +19,14 @@ import { FolderView } from './Folders';
 import { tagCounts } from '../lib/tags';
 import { VideoRecorder } from './VideoRecorder';
 import { Palette, type Command } from './Palette';
+import { AdminView } from './Admin';
+import { useAccount } from '../lib/account';
 import { VoiceNote } from './VoiceNote';
 import { AskView } from './Ask';
 import { HabitDetail, HabitStackView } from './Habits';
 import { HabitEditor } from './HabitEditor';
 
-const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean }[] = [
+const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean; owner?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },
   { name: 'habits', label: 'HabitStack', icon: <Layers /> },
   { name: 'ask', label: 'Ask', icon: <Sparkles /> },
@@ -34,6 +36,7 @@ const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly
   { name: 'tags', label: 'Tags', icon: <Hash />, railOnly: true },
   { name: 'search', label: 'Search', icon: <Search /> },
   { name: 'settings', label: 'Settings', icon: <Gear />, railOnly: true },
+  { name: 'admin', label: 'Admin', icon: <ShieldCheck />, railOnly: true, owner: true },
 ];
 
 /**
@@ -48,6 +51,7 @@ export function Shell({ shareText }: { shareText?: string }) {
   const pending = useStore((s) => s.pendingUploads);
   const { pref, setPref } = useTheme();
   const [video, setVideo] = useState<((a: Attachment) => void) | null>(null);
+  const isOwner = !!useAccount()?.owner;
   const [palette, setPalette] = useState(false);
   const [sheet, setSheet] = useState(false);
   const toasts = useToasts();
@@ -104,8 +108,8 @@ export function Shell({ shareText }: { shareText?: string }) {
     <div className="app">
       <nav className="rail" aria-label="Primary">
         <a className="rail-logo" href="#/" aria-label="seouk26 home"><img src="/icon.svg" alt="" /></a>
-        {NAV.map((n) => (
-          <a key={n.name} href={`#/${n.name === 'journal' ? '' : n.name}`} className={`rail-item ${active === n.name ? 'on' : ''}`} aria-current={active === n.name ? 'page' : undefined}>
+        {NAV.filter((n) => !n.owner || isOwner).map((n) => (
+          <a key={n.name} aria-label={n.label} href={`#/${n.name === 'journal' ? '' : n.name}`} className={`rail-item ${active === n.name ? 'on' : ''}`} aria-current={active === n.name ? 'page' : undefined}>
             {n.icon}<span>{n.label}</span>
           </a>
         ))}
@@ -128,6 +132,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'habit-edit' && <HabitEditor id={route.id} />}
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
+        {route.name === 'admin' && <AdminView />}
         {route.name === 'share' && <ShareCardView key={route.period} period={route.period} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
         {route.name === 'folder' && <FolderView notes={notes} id={route.id} />}

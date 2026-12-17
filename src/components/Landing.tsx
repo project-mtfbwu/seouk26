@@ -3,15 +3,18 @@
  * (Cloudflare Access: e-mail, then a one-time code) and a short form to ask for an account.
  */
 import { useState } from 'react';
-import { ArrowRight, Check, Lock, LogIn, Mic, NotebookPen, Share2 } from 'lucide-react';
+import { ArrowRight, Check, Lock, LogIn, Mic, NotebookPen, Share2, Sparkles } from 'lucide-react';
 import { requestAccess } from '../lib/account';
 import { SiteHeader } from './SiteHeader';
 
-const SHOTS = [
-  { src: '/landing/journal.webp', alt: 'The journal: a voice note with its waveform and a written entry', cap: 'Talk instead of typing', icon: <Mic aria-hidden /> },
+/** A mix of moving clips (recorded from the real app) and stills, like an App Store page. */
+const SHOTS: { src: string; clip?: string; alt: string; cap: string; icon: React.ReactNode }[] = [
+  { src: '/guide/voice.webp', clip: 'voice', alt: 'Recording a voice note in the journal', cap: 'Talk instead of typing', icon: <Mic aria-hidden /> },
   { src: '/landing/notes.webp', alt: 'A note with a checklist, a heading and bullet points', cap: 'Notes and checklists', icon: <NotebookPen aria-hidden /> },
+  { src: '/guide/ask.webp', clip: 'ask', alt: 'Ask: a written summary of the week, then a question answered', cap: 'Ask about your days', icon: <Sparkles aria-hidden /> },
   { src: '/landing/share.webp', alt: 'A share card with a big streak number and a ring of words', cap: 'Share your day', icon: <Share2 aria-hidden /> },
 ];
+const calm = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function Landing() {
   const [open, setOpen] = useState(false);
@@ -32,7 +35,11 @@ export function Landing() {
       <section className="land-shots" aria-label="A look inside" tabIndex={0}>
         {SHOTS.map((s) => (
           <figure key={s.src}>
-            <div className="land-phone"><img src={s.src} alt={s.alt} loading="lazy" width={390} height={844} /></div>
+            <div className="land-phone">{s.clip
+              ? <video poster={s.src} muted loop playsInline autoPlay={!calm()} preload={calm() ? 'none' : 'metadata'} aria-label={s.alt} width={390} height={844}>
+                  <source src={`/guide/${s.clip}.webm`} type="video/webm" /><source src={`/guide/${s.clip}.mp4`} type="video/mp4" />
+                </video>
+              : <img src={s.src} alt={s.alt} loading="lazy" width={390} height={844} />}</div>
             <figcaption>{s.icon}{s.cap}</figcaption>
           </figure>
         ))}

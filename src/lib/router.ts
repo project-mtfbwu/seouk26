@@ -13,6 +13,7 @@ export type Route =
   | { name: 'habit-edit'; id: string }
   | { name: 'search'; q?: string }
   | { name: 'settings' }
+  | { name: 'admin' }
   | { name: 'tags' }
   | { name: 'calendar'; view?: 'month' | 'upcoming' | 'year'; day?: string }
   | { name: 'tag'; tag: string }
@@ -34,6 +35,7 @@ export function parse(hash: string): Route {
     case 'habit-edit': return { name: 'habit-edit', id: b || 'new' };
     case 'search': return { name: 'search', q: q.get('q') ?? '' };
     case 'settings': return { name: 'settings' };
+    case 'admin': return { name: 'admin' };
     case 'tags': return { name: 'tags' };
     case 'calendar': return { name: 'calendar', view: (b as 'upcoming' | 'year') || 'month', day: q.get('d') ?? undefined };
     case 'tag': return b ? { name: 'tag', tag: decodeURIComponent(b) } : { name: 'tags' };

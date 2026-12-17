@@ -1,7 +1,7 @@
 import { logOut, useAccount } from '../lib/account';
-import { RequestsGroup } from './Requests';
+
 import { useEffect, useState } from 'react';
-import { BookOpen, ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
+import { ShieldCheck, BookOpen, ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
@@ -23,7 +23,7 @@ import { bytes } from '../lib/format';
 import { install, isIOS, isStandalone, useCanInstall } from '../lib/ui';
 import { Header } from './Header';
 import { setPrefs, usePrefs } from '../lib/overviewStore';
-import { back } from '../lib/router';
+import { back, go } from '../lib/router';
 
 /** iOS Settings: grouped inset lists with leading icon tiles. */
 export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: ThemePref) => void }) {
@@ -73,7 +73,11 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
-        {acct?.signedIn && <RequestsGroup />}
+        {acct?.owner && (
+          <Group title="Admin" foot="Only you see this.">
+            <Row icon={<ShieldCheck />} tone="blue" label="People and access requests" onClick={() => go({ name: 'admin' })} chevron />
+          </Group>
+        )}
         <Group title="Recovery phrase" foot="Your spare key. Write it down and keep it safe.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal

@@ -37,13 +37,18 @@ const OWNER = /OWNER_EMAILS=([^\s,]+)/.exec(fs.readFileSync('.dev.vars', 'utf8')
 
   // 2. the owner sees the request (and the log), approves it in Settings
   const o = await person(OWNER);
-  await o.page.goto(URL + '#/settings');
+  await o.page.goto(URL + '#/admin');
+  await o.page.getByRole('heading', { name: 'Admin' }).waitFor();
   const st = await api(o, '/api/requests');
   if (!st.body.requests.some((r) => r.email === w.email)) fail('the request is not in the owner\'s list');
   if (!st.body.log.some((l) => l.email === w.email && l.action === 'requested')) fail('no "requested" log line');
   const notOwner = await api(w, '/api/requests');
   if (notOwner.body !== null) fail('a non-owner could read the requests');
   if ((await api(w, '/api/requests/member/' + encodeURIComponent(OWNER) + '/remove', 'POST')).status !== 404) fail('a non-owner could remove someone');
+  { const me = await api(o, '/api/account'); if (me.body.owner !== true) fail('the owner is not told they are the owner');
+    const them = await api(w, '/api/account'); if (them.body.owner) fail('a non-owner was told they are the owner');
+    if ((await api(w, '/api/requests/member/add', 'POST')).status !== 404) fail('a non-owner could add someone'); }
+  ok('only the owner gets the Admin tab flag; add/remove answer 404 for anyone else');
   ok('logging in made one request for the owner (and a log line); only the owner can see it');
   await o.page.getByRole('button', { name: `Approve ${w.email}` }).click();
   await o.page.getByText(`${w.email} can log in now`).waitFor();
@@ -53,7 +58,13 @@ const OWNER = /OWNER_EMAILS=([^\s,]+)/.exec(fs.readFileSync('.dev.vars', 'utf8')
   await uxCheck(o.page, 'owner: people and log (dark)', { scope: '.ios-group' }); await o.page.emulateMedia({ colorScheme: 'light' });
   await o.page.locator('.req-member', { hasText: w.email }).screenshot({ path: 'test-results/members-row.png' }).catch(() => {});
   await o.page.screenshot({ path: 'test-results/members-owner.png', fullPage: true });
-  ok('owner approves in Settings; the log says who approved and when');
+  ok('owner approves on the Admin page; the log says who approved and when');
+  // 2b. the owner adds someone directly by e-mail
+  const direct = `direct-${Date.now()}@example.test`;
+  await o.page.getByLabel('E-mail').fill(direct); await o.page.getByRole('button', { name: 'Add', exact: true }).click();
+  await o.page.getByText(`${direct} can log in now`).waitFor();
+  await o.page.locator('.req-member', { hasText: direct }).waitFor();
+  ok('owner adds a person by e-mail on the Admin page (no Cloudflare)');
 
   // 3. approved: the waiting person gets in
   await w.page.reload();

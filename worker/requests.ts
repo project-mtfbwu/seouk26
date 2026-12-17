@@ -90,6 +90,15 @@ requestOwner.post('/member/:email/restore', async (c) => {
   return c.json({ ok: true });
 });
 
+/** The owner adds someone directly, without a request (Admin → Add a person). */
+requestOwner.post('/member/add', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { email?: unknown };
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(email)) return c.json({ error: 'That doesn’t look like an e-mail address' }, 400);
+  await admit(c.env, email, 'owner', c.get('owner' as never) as string);
+  return c.json({ ok: true, email });
+});
+
 /** Adds an e-mail to the testers' Access policy (no-op if it is already there). */
 export async function allowEmail(env: RequestsEnv, email: string, f: typeof fetch = fetch) {
   const url = `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/access/policies/${env.FRIENDS_POLICY_ID}`;

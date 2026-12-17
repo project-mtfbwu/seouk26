@@ -7,7 +7,7 @@
  * wrapped by a key their passkey derives (WebAuthn PRF), drops its own copy, and refuses to
  * take a readable one again.
  */
-import { onFirstLogin, standing } from './members';
+import { onFirstLogin, standing, ownersOf } from './members';
 import { Hono } from 'hono';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -80,15 +80,16 @@ accountRoutes.get('/', async (c) => {
     const wait = (p: Promise<unknown>) => { try { c.executionCtx.waitUntil(p); } catch { void p; } };
     if ((await onFirstLogin(c.env, email, new URL(c.req.url).origin, wait, c.req.raw)) === 'waiting') return c.json({ signedIn: true, email, waiting: true });
   }
+  const owner = ownersOf(c.env).includes(email) || undefined; // only the owner is told; drives the Admin tab
   const k = keys(c.env);
   const row = await c.env.DB.prepare('SELECT sealed, passkeys FROM accounts WHERE id = ?').bind(k.id(email)).first<{ sealed: string; passkeys: string | null }>();
   let phrase: string | null = null;
-  if (row?.passkeys) return c.json({ signedIn: true, email, phrase: null, lock: JSON.parse(row.passkeys) });
+  if (row?.passkeys) return c.json({ signedIn: true, email, owner, phrase: null, lock: JSON.parse(row.passkeys) });
   if (row?.sealed) {
     const raw = b64u(row.sealed.replace(/=+$/, ''));
     phrase = new TextDecoder().decode(xchacha20poly1305(k.seal, raw.slice(0, 24), utf8ToBytes(email)).decrypt(raw.slice(24)));
   }
-  return c.json({ signedIn: true, email, phrase });
+  return c.json({ signedIn: true, email, owner, phrase });
 });
 
 accountRoutes.put('/', async (c) => {

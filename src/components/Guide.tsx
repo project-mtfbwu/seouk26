@@ -5,11 +5,11 @@
  * With reduced motion, nothing moves by itself: clips show their last frame and steps are tapped.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SiteHeader } from './SiteHeader';
+import { SiteHeader, useSignedIn } from './SiteHeader';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
-  BadgeCheck, Bookmark, Briefcase, Check, Code, Heart, Palette, Sun, Target, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
+  BadgeCheck, Bookmark, Briefcase, Store, Link2, Image as ImageIcon, Film, Mountain, CalendarRange, TrendingUp, Smile, ListChecks, Search, BookOpen, MessageCircle, Send, Clock, Check, Code, Heart, Palette, Sun, Target, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
   Mic, Pause, Play, Share, Sparkles, Type, Video, ShieldCheck, Smartphone, SquarePlus, UserPlus, X,
 } from 'lucide-react';
 
@@ -285,7 +285,7 @@ function Encryption101() {
 
 type How = 'voice' | 'text' | 'video';
 type Moment = { when: string; how: How; say: string };
-type Case = { id: string; icon: React.ReactNode; who: string; pain: string; want: string; helps: string[]; secret: string; day: Moment[]; ask: string; clip?: string; clipLabel?: string };
+type Case = { id: string; icon: React.ReactNode; who: string; pain: string; want: string; helps: string[]; secret: string; day: Moment[]; ask: string; asks: string[]; clip?: string; clipLabel?: string };
 const HOW: Record<How, { icon: React.ReactNode; label: string }> = {
   voice: { icon: <Mic aria-hidden />, label: 'Voice note' },
   text: { icon: <Type aria-hidden />, label: 'Typed' },
@@ -301,7 +301,17 @@ const CASES: Case[] = [
       { when: 'Morning', how: 'voice', say: 'Office today. Two or three meetings, then a catch-up with my developer. If it’s calm, Avengers tonight.' },
       { when: 'Lunch', how: 'text', say: 'Investor call went well. Demo crashed though.' },
       { when: 'Evening', how: 'voice', say: 'Plan fell apart: bugs all day. Left after half an hour and went out to recharge. Best call I made. Happy today.' },
-    ], ask: 'What did I do this week?', clip: 'voice', clipLabel: 'Recording a quick voice note' },
+    ], ask: 'What did I do this week?', asks: ['What did I get done this week, for Monday’s stand-up?', 'Which days drained me this month, and why?'], clip: 'voice', clipLabel: 'Recording a quick voice note' },
+  { id: 'd2c', icon: <Store />, who: 'The D2C founder or business owner',
+    pain: 'Orders, ads, suppliers, cash, team. Dashboards show the numbers, but not why you made each call.',
+    want: 'Know what really moved sales, and keep a cool head on bad days.',
+    helps: ['A 30-second voice note a day becomes a record of every ad, price and supplier decision.', 'Ask “what did I try for ads this month, and what worked?” instead of digging through chats.', 'Follow-ups as tasks with dates: “call supplier Friday 11am” is one line.', 'Margins, cash worries and team problems stay private.'],
+    secret: 'Your margins and worries aren’t for staff, suppliers or rivals.',
+    day: [
+      { when: 'Morning', how: 'voice', say: 'Sales dipped yesterday. Testing the new ad today, and chasing the packaging supplier.' },
+      { when: 'Afternoon', how: 'text', say: 'Call supplier Friday 11am. Reorder 200 boxes.' },
+      { when: 'Evening', how: 'video', say: '15 seconds of the new product shoot. Looks premium.' },
+    ], ask: 'What did I try for ads this month, and what worked?', asks: ['What did I try for ads this month, and what worked?', 'How did this month compare with last month?'], clip: 'tasks', clipLabel: 'Adding tasks with dates in one line' },
   { id: 'maker', icon: <Code />, who: 'The developer building an app',
     pain: 'You ship every day, then can’t say what changed or why you decided it.',
     want: 'Remember why you built it the way you did.',
@@ -311,7 +321,7 @@ const CASES: Case[] = [
       { when: 'Morning', how: 'text', say: 'Today: fix the login bug, then the share card.' },
       { when: 'Afternoon', how: 'video', say: '20 seconds of the new screen working.' },
       { when: 'Night', how: 'voice', say: 'Login bug was a time zone thing. Shipped. Tired but proud.' },
-    ], ask: 'What did I ship this month?', clip: 'video', clipLabel: 'Recording a short video log' },
+    ], ask: 'What did I ship this month?', asks: ['What did I ship this month?', 'Why did I change the login screen?'], clip: 'video', clipLabel: 'Recording a short video log' },
   { id: 'artist', icon: <Palette />, who: 'The artist',
     pain: 'Ideas show up on a walk or in a queue, and they’re gone by the time you sit down.',
     want: 'Never lose an idea, and see your work grow.',
@@ -321,7 +331,7 @@ const CASES: Case[] = [
       { when: 'Morning', how: 'voice', say: 'Want to paint the market at sunrise. The orange on the stalls.' },
       { when: 'Midday', how: 'video', say: 'The street, right now. This light!' },
       { when: 'Evening', how: 'text', say: 'Sketch didn’t work. Trying a wider frame tomorrow.' },
-    ], ask: 'What ideas did I have this week?', clip: 'share', clipLabel: 'Making a share card' },
+    ], ask: 'What ideas did I have this week?', asks: ['What ideas did I have this week?', 'How has my work changed since last month?'], clip: 'share', clipLabel: 'Making a share card' },
   { id: 'prep', icon: <Target />, who: 'Preparing for something',
     pain: 'An interview, an exam, a talk. Big goals feel huge; you start strong, then drop off.',
     want: 'Show up every day, even a little, and walk in ready.',
@@ -331,7 +341,7 @@ const CASES: Case[] = [
       { when: 'Morning', how: 'text', say: '15 minutes of speaking practice before work. Ticked.' },
       { when: 'Lunch', how: 'voice', say: 'Practised my intro out loud. Better than Monday.' },
       { when: 'Evening', how: 'text', say: 'Skipped the mock test. Doing it first thing tomorrow.' },
-    ], ask: 'How regular was I this week?', clip: 'habits', clipLabel: 'Ticking off habit steps' },
+    ], ask: 'How regular was I this week?', asks: ['How regular was I this week?', 'Am I doing better than last month?'], clip: 'habits', clipLabel: 'Ticking off habit steps' },
   { id: 'life', icon: <Sun />, who: 'Just living your life',
     pain: 'Instagram and YouTube are public and a lot of work. Journal apps want long writing you never finish.',
     want: 'Remember your life, not just the highlights you post.',
@@ -341,7 +351,7 @@ const CASES: Case[] = [
       { when: 'Morning', how: 'voice', say: 'Slept badly. Coffee, then a slow start.' },
       { when: 'Afternoon', how: 'text', say: 'Lunch with mum. She laughed at my old photos.' },
       { when: 'Night', how: 'voice', say: 'Good day in the end. Grateful for small things.' },
-    ], ask: 'When did I feel really good this month?' },
+    ], ask: 'When did I feel really good this month?', asks: ['When did I feel really good this month?', 'What did I do last weekend?'] },
 ];
 
 function WeekMood() {
@@ -349,7 +359,7 @@ function WeekMood() {
   return <div className="gd-mood" role="img" aria-label="A week of moods: a dip mid-week, better by the weekend">{days.map(([d, e], k) => <span key={k}><b>{e}</b><small>{d}</small></span>)}</div>;
 }
 
-function WhoFor() {
+function WhoFor({ inside }: { inside: boolean | null }) {
   return (
     <>
       <section className="gd-two" aria-labelledby="two">
@@ -370,38 +380,236 @@ function WhoFor() {
       </section>
       {CASES.map((c) => (
         <section key={c.id} className="gd-case" aria-labelledby={`c-${c.id}`}>
-          <div className="gd-case-head">
-            <span className="gd-node-ico" aria-hidden>{c.icon}</span>
-            <div><h2 id={`c-${c.id}`}>{c.who}</h2><p>{c.pain}</p></div>
+          <div className="gd-case-vis">
+            {c.clip ? <Clip name={c.clip} label={c.clipLabel ?? c.who} /> : <WeekMood />}
+            <ol className="gd-day" aria-label={`A day: ${c.who}`}>
+              {c.day.map((m) => (
+                <li key={m.when}>
+                  <span className="gd-day-when">{m.when}</span>
+                  <span className="gd-day-how" aria-label={HOW[m.how].label} role="img">{HOW[m.how].icon}</span>
+                  <q>{m.say}</q>
+                </li>
+              ))}
+            </ol>
           </div>
-          <div className="gd-helps">
+          <div className="gd-case-text">
+            <div className="gd-case-head">
+              <span className="gd-node-ico" aria-hidden>{c.icon}</span>
+              <h2 id={`c-${c.id}`}>{c.who}</h2>
+            </div>
+            <p className="gd-pain">{c.pain}</p>
             <p className="gd-want"><Heart aria-hidden /> <span><b>What you want:</b> {c.want}</span></p>
             <h3>How seouk26 helps</h3>
-            <ul>{c.helps.map((h) => <li key={h}><Check aria-hidden /><span>{h}</span></li>)}</ul>
-          </div>
-          <div className="gd-case-body">
-            <div>
-              <h3>A day</h3>
-              <ol className="gd-day">
-                {c.day.map((m) => (
-                  <li key={m.when}>
-                    <span className="gd-day-when">{m.when}</span>
-                    <span className="gd-day-how" aria-label={HOW[m.how].label} role="img">{HOW[m.how].icon}</span>
-                    <q>{m.say}</q>
-                  </li>
-                ))}
-              </ol>
-              <p className="gd-askline"><Sparkles aria-hidden /> Later, ask: <b>“{c.ask}”</b></p>
-              <p className="gd-secret"><Lock aria-hidden /> {c.secret}</p>
-            </div>
-            {c.clip ? <Clip name={c.clip} label={c.clipLabel ?? c.who} /> : <WeekMood />}
+            <ul className="gd-helps">{c.helps.map((h) => <li key={h}><Check aria-hidden /><span>{h}</span></li>)}</ul>
+            <p className="gd-askline"><Sparkles aria-hidden /> <span>Later, ask: <b>“{c.ask}”</b></span></p>
+            <p className="gd-secret"><Lock aria-hidden /> {c.secret}</p>
           </div>
         </section>
       ))}
       <section aria-labelledby="yours">
         <h2 id="yours">Not on the list?</h2>
         <p>Students, parents, freelancers, planners, anyone learning something new: if you want to remember your days without posting them anywhere, it's for you.</p>
-        <a className="btn-primary land-btn" href="/#request">Request access</a>
+        {inside ? <a className="btn-primary land-btn" href="/">Open my journal</a> : <a className="btn-primary land-btn" href="/#request">Request access</a>}
+      </section>
+    </>
+  );
+}
+
+
+/* ---------------- share your day ---------------- */
+
+const SHARE_STEPS: Node[] = [
+  { icon: <BookOpen />, title: 'Journal', text: 'Tap the share icon at the top' },
+  { icon: <CalendarRange />, title: 'Today or This week', text: 'Pick what to sum up' },
+  { icon: <Mountain />, title: 'Pick a background', text: 'Scene, your photo or video' },
+  { icon: <Palette />, title: 'Pick a style', text: 'And a colour' },
+  { icon: <Share />, title: 'Share or Save', text: 'Story, post or square' },
+];
+const LINK_STEPS: Node[] = [
+  { icon: <BookOpen />, title: 'Open an entry', text: 'Any note, voice note or video' },
+  { icon: <EllipsisVertical />, title: 'Tap ··· ', text: 'Then Share link…' },
+  { icon: <Clock />, title: 'Choose how long', text: '1 day, 7 days or forever' },
+  { icon: <Link2 />, title: 'Create link', text: 'Copy it or send it' },
+];
+
+function ShareGuide({ inside }: { inside: boolean | null }) {
+  return (
+    <>
+      <section className="gd-hero">
+        <div>
+          <h1>Share your day</h1>
+          <p>Post a card of what you did, like a run on Strava, but for your day. Your entries stay private: only the numbers and one line go on the card.</p>
+          <ul className="gd-chips" aria-label="Ways to share">
+            <li><Mountain aria-hidden /> A day or week card</li>
+            <li><ImageIcon aria-hidden /> Your own photo</li>
+            <li><Film aria-hidden /> Your own video</li>
+            <li><Link2 aria-hidden /> A link to one entry</li>
+          </ul>
+          {inside && <a className="btn-primary land-btn gd-cta" href="/#/share"><Share aria-hidden /> Make a card now</a>}
+        </div>
+        <Clip name="share" label="Making a share card: picking styles" />
+      </section>
+
+      <section aria-labelledby="sh-card">
+        <h2 id="sh-card">1. Make a card</h2>
+        <Flow nodes={SHARE_STEPS} label="How to make a share card" />
+        <div className="gd-sizes" aria-label="Sizes">
+          <span><i className="r-story" aria-hidden /> <b>Story</b> 9:16</span>
+          <span><i className="r-post" aria-hidden /> <b>Post</b> 4:5</span>
+          <span><i className="r-square" aria-hidden /> <b>Square</b> 1:1</span>
+        </div>
+      </section>
+
+      <section aria-labelledby="sh-own">
+        <h2 id="sh-own">2. Use your own photo or video</h2>
+        <div className="gd-pair">
+          <figure>
+            <Clip name="share-photo" label="Choosing my own photo as the card background" />
+            <figcaption><b>Photo</b> Tap <b>Photo</b>, then choose one or take one.</figcaption>
+          </figure>
+          <figure>
+            <Clip name="share-video" label="Choosing a video and picking the 15 seconds to keep" />
+            <figcaption><b>Video</b> Tap <b>Video</b>, choose one, then drag the frame to pick up to 15 seconds, like a WhatsApp status.</figcaption>
+          </figure>
+        </div>
+        <ul className="gd-ticks">
+          <li><Check aria-hidden /> Your photo or video stays on your phone. It’s only drawn into the card.</li>
+          <li><Check aria-hidden /> Video cards save as a video you can post to stories.</li>
+          <li><Check aria-hidden /> Add a look (filter) and turn sound on or off.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="sh-link">
+        <h2 id="sh-link">3. Share one entry as a link</h2>
+        <div className="gd-hero gd-flip">
+          <Clip name="share-link" label="Making a private link to one entry" />
+          <div>
+            <p>Like sharing a post from X: send one entry to one person, and nothing else.</p>
+            <Flow nodes={LINK_STEPS} label="How to share a link" />
+            <ul className="gd-ticks">
+              <li><Lock aria-hidden /> The link is the key. Only people with the link can open it.</li>
+              <li><Clock aria-hidden /> Make it expire, or turn it off any time.</li>
+              <li><EyeOff aria-hidden /> No preview in chat apps unless you switch it on.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="sh-see">
+        <h2 id="sh-see">What people see</h2>
+        <div className="gd-see">
+          <div className="gd-see-yes"><h3><Eye aria-hidden /> On the card</h3><ul><li>Counts: entries, voice notes, videos, tasks done</li><li>Your streak</li><li>One line you choose</li><li>Your background</li></ul></div>
+          <div className="gd-see-no"><h3><EyeOff aria-hidden /> Never on the card</h3><ul><li>What you said or wrote</li><li>Your recordings</li><li>Your moods</li><li>Anything else in your journal</li></ul></div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ---------------- ask ---------------- */
+
+const DEMO: { q: string; a: string }[] = [
+  { q: 'What did I do last week?', a: 'A busy one. Monday and Tuesday were meetings and the investor call, which went well. Wednesday the demo crashed and you spent the day on bugs. You fixed the login on Thursday and shipped it. Friday you took the afternoon off to recharge, and said it was the best call you made.' },
+  { q: 'How did this month compare with last month?', a: 'You showed up more: 22 days with an entry, up from 15. Speaking practice went from 9 days to 17. Moods were steadier too: fewer low days mid-week. The one thing that slipped was the gym, from 8 days to 3.' },
+  { q: 'When did I feel really good this month?', a: 'Three days stand out: the 4th, after lunch with your mum; the 12th, when the new screen worked; and the 20th, a long walk after you shipped. All three were days with time outside.' },
+  { q: 'What did I plan for today?', a: 'This morning you said: office, two or three meetings, a catch-up with your developer, and Avengers tonight if it’s calm. Two tasks are due today: send the deck, and call the supplier at 11.' },
+];
+
+function ChatDemo() {
+  const c = useCycle(DEMO.length, 9000);
+  const [n, setN] = useState(0);
+  const d = DEMO[c.i];
+  useEffect(() => {
+    if (still()) { setN(d.a.length); return; }
+    setN(0);
+    const t = setInterval(() => setN((x) => (x >= d.a.length ? x : x + 4)), 30);
+    return () => clearInterval(t);
+  }, [c.i, d.a.length]);
+  return (
+    <div className="gd-chat-wrap" ref={c.ref}>
+      <div className="gd-chat" role="group" aria-label={`Example: you ask “${d.q}”`}>
+        <div className="gd-chat-top"><Sparkles aria-hidden /> Ask · Chat <small>Example</small></div>
+        <div className="gd-bub me">{d.q}</div>
+        <div className="gd-bub ai" aria-live="off"><span aria-hidden>{d.a.slice(0, n)}</span><span className="sr-only">{d.a}</span>{n < d.a.length && <i className="gd-caret" aria-hidden />}</div>
+        <div className="gd-chat-in" aria-hidden><span>Ask about your journal…</span><Send /></div>
+      </div>
+      <div className="gd-chat-picks" role="group" aria-label="Example questions">
+        {DEMO.map((x, k) => <button key={x.q} className={k === c.i ? 'on' : ''} aria-pressed={k === c.i} onClick={() => c.setI(k)}>{x.q}</button>)}
+      </div>
+    </div>
+  );
+}
+
+const ASK_FLOW: Node[] = [
+  { icon: <MessageCircle />, title: 'You ask', text: 'In your own words' },
+  { icon: <Search />, title: 'Your phone finds', text: 'The entries that match' },
+  { icon: <Cloud />, title: 'AI reads just those', text: 'Only for this answer' },
+  { icon: <Sparkles />, title: 'You get the story', text: 'With links to the entries' },
+  { icon: <Lock />, title: 'Saved, encrypted', text: 'In your chats' },
+];
+const KINDS = [
+  { icon: <CalendarRange />, title: 'Look back', qs: ['What did I do last week?', 'What happened in March?'] },
+  { icon: <TrendingUp />, title: 'Compare', qs: ['How did this month compare with last month?', 'Am I more regular than before?'] },
+  { icon: <Smile />, title: 'Feelings', qs: ['When did I feel really good this month?', 'What made last week hard?'] },
+  { icon: <ListChecks />, title: 'Plans and tasks', qs: ['What did I plan for today?', 'What’s still open from last week?'] },
+  { icon: <Target />, title: 'Habits', qs: ['How regular was I with practice?', 'Which days do I skip most?'] },
+  { icon: <Search />, title: 'Find', qs: ['When did I talk about the supplier?', 'Why did I change the login?'] },
+];
+
+function AskGuide({ inside }: { inside: boolean | null }) {
+  return (
+    <>
+      <section className="gd-hero">
+        <div>
+          <h1>Ask</h1>
+          <p>Your journal, as a conversation. Ask in plain words, and get the story of your days back, like a friend who remembers everything you told them.</p>
+          <div className="gd-two-tabs">
+            <div><b><Sparkles aria-hidden /> Overview</b><span>Opens with your day or week already written up. Nothing to type.</span></div>
+            <div><b><MessageCircle aria-hidden /> Chat</b><span>Ask anything about your past, then follow up.</span></div>
+          </div>
+          {inside && <a className="btn-primary land-btn gd-cta" href="/#/ask/chat"><Sparkles aria-hidden /> Open Ask</a>}
+        </div>
+        <Clip name="ask" label="Ask: the overview of the week, then a question in Chat" />
+      </section>
+
+      <section aria-labelledby="ask-try">
+        <h2 id="ask-try">See it answer</h2>
+        <ChatDemo />
+      </section>
+
+      <section aria-labelledby="ask-what">
+        <h2 id="ask-what">What you can ask</h2>
+        <ul className="gd-kinds">
+          {KINDS.map((k) => (
+            <li key={k.title}><span className="gd-node-ico" aria-hidden>{k.icon}</span><b>{k.title}</b>{k.qs.map((q) => <q key={q}>{q}</q>)}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="ask-how">
+        <h2 id="ask-how">How to ask well</h2>
+        <ol className="gd-tips">
+          <li><Clock aria-hidden /><span><b>Name a time.</b> “last week”, “in March”, “this month vs last month”.</span></li>
+          <li><Target aria-hidden /><span><b>One thing at a time.</b> “What did I try for ads?” beats “tell me everything”.</span></li>
+          <li><MessageCircle aria-hidden /><span><b>Follow up.</b> “And the week before?” It remembers the chat.</span></li>
+          <li><BookOpen aria-hidden /><span><b>Tap the sources.</b> Each answer links to the entries it used.</span></li>
+          <li><Mic aria-hidden /><span><b>Talk more, get more.</b> Ask only knows what you recorded or wrote.</span></li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="ask-flow">
+        <h2 id="ask-flow">What happens when you ask</h2>
+        <Flow nodes={ASK_FLOW} label="What happens when you ask" ms={2000} />
+        <p className="land-small"><Lock aria-hidden /> Ask is off until you turn it on. Then only the few entries that match your question are sent to AI on Cloudflare, just for that answer.</p>
+      </section>
+
+      <section aria-labelledby="ask-who">
+        <h2 id="ask-who">Questions people like you ask</h2>
+        <ul className="gd-askwho">
+          {CASES.map((c) => (
+            <li key={c.id}><span className="gd-node-ico" aria-hidden>{c.icon}</span><div><b>{c.who}</b>{c.asks.map((q) => <q key={q}>{q}</q>)}</div></li>
+          ))}
+        </ul>
       </section>
     </>
   );
@@ -434,20 +642,26 @@ const PRIVATE: Node[] = [
 ];
 
 export function Guide() {
-  type Tab = 'use' | 'who' | 'enc';
-  const fromHash = (): Tab => (location.hash === '#encryption' ? 'enc' : location.hash === '#who' ? 'who' : 'use');
+  type Tab = 'use' | 'who' | 'share' | 'ask' | 'enc';
+  const HASH: Record<Tab, string> = { use: '', who: '#who', share: '#share', ask: '#ask', enc: '#encryption' };
+  const fromHash = (): Tab => ((Object.keys(HASH) as Tab[]).find((t) => HASH[t] && HASH[t] === location.hash) ?? 'use');
+  const inside = useSignedIn();
   const [tab, setTab] = useState<Tab>(fromHash);
   useEffect(() => {
-    document.title = tab === 'enc' ? 'Encryption 101 · seouk26' : tab === 'who' ? 'Who seouk26 is for' : 'How to use seouk26';
+    document.title = { enc: 'Encryption 101 · seouk26', who: 'Who seouk26 is for', share: 'Share your day · seouk26', ask: 'How to use Ask · seouk26', use: 'How to use seouk26' }[tab];
     const f = () => setTab(fromHash());
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f);
   }, [tab]);
-  const pick = (t: Tab) => { history.replaceState(null, '', t === 'enc' ? '#encryption' : t === 'who' ? '#who' : location.pathname); setTab(t); scrollTo(0, 0); };
+  const pick = (t: Tab) => { history.replaceState(null, '', HASH[t] || location.pathname); setTab(t); scrollTo(0, 0); };
   return (
     <main className="land guide">
       <SiteHeader page={tab} onPick={pick} />
       {tab === 'who' ? (
-        <div className="gd-panel" id="p-who"><WhoFor /></div>
+        <div className="gd-panel" id="p-who"><WhoFor inside={inside} /></div>
+      ) : tab === 'share' ? (
+        <div className="gd-panel" id="p-share"><ShareGuide inside={inside} /></div>
+      ) : tab === 'ask' ? (
+        <div className="gd-panel" id="p-ask"><AskGuide inside={inside} /></div>
       ) : tab === 'enc' ? (
         <div className="gd-panel" id="p-enc">
           <Encryption101 />
@@ -473,20 +687,22 @@ export function Guide() {
         <Clip name="voice" label="A voice note being recorded in the journal" />
       </section>
 
+      {inside === false && (
       <section aria-labelledby="in">
         <h2 id="in">1. Get in</h2>
         <Flow nodes={GET_IN} label="How to get in" />
         <a className="btn-primary land-btn gd-cta" href="/login"><LogIn aria-hidden /> Log in</a>
       </section>
+      )}
 
       <section aria-labelledby="home">
-        <h2 id="home">2. Add it to your Home Screen</h2>
+        <h2 id="home">{inside === false ? '2. ' : '1. '}Add it to your Home Screen</h2>
         <p>It's a web app: no app store. Add it once and it opens full screen.</p>
         <Install />
       </section>
 
       <section aria-labelledby="allow">
-        <h2 id="allow">3. Tap Allow</h2>
+        <h2 id="allow">{inside === false ? '3. ' : '2. '}Tap Allow</h2>
         <div className="gd-allow">
           <div className="gd-ask" aria-hidden><b>“seouk26” would like to use the microphone</b><div><span>Don't Allow</span><span className="mk-btn">Allow</span></div></div>
           <p>The first time you record, your phone asks for the microphone and camera. Tap <b>Allow</b>. Do the same for notifications if you want reminders. On iPhone, reminders need the Home Screen app.</p>
