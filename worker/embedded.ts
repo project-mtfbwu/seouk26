@@ -3,6 +3,7 @@ import { app, scheduled } from './index';
 import { SHARE_FRAME_CSP, SHARE_PAGE, shareHtml } from './share';
 import { ASSETS } from './assets.gen';
 import { edgeRedirect } from './requests';
+import { accessEmail } from './account';
 
 const SECURITY: Record<string, string> = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
@@ -20,8 +21,8 @@ const bytes = (path: string) => {
 
 export default {
   scheduled: scheduled as never,
-  fetch(req: Request, env: unknown, ctx: ExecutionContext) {
-    const early = edgeRedirect(req); if (early) return early;
+  async fetch(req: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+    const early = await edgeRedirect(req, (r) => accessEmail(r, env as never)); if (early) return early;
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) return app.fetch(req, env as never, ctx);
     const share = url.pathname.match(SHARE_PAGE);

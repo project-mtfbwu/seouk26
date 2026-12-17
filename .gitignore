@@ -7,3 +7,4 @@ test-results
 worker/assets.gen.ts
 wrangler.embedded.json
 wrangler.noai.jsonc
+wrangler.embedtest.json
