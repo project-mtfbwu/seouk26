@@ -5,11 +5,12 @@
  * With reduced motion, nothing moves by itself: clips show their last frame and steps are tapped.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SiteHeader } from './SiteHeader';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
-  BadgeCheck, Bookmark, Check, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
-  Pause, Play, Share, ShieldCheck, Smartphone, SquarePlus, UserPlus, X,
+  BadgeCheck, Bookmark, Briefcase, Check, Code, Palette, Sun, Target, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
+  Mic, Pause, Play, Share, Sparkles, Type, Video, ShieldCheck, Smartphone, SquarePlus, UserPlus, X,
 } from 'lucide-react';
 
 type Platform = 'iphone' | 'android' | 'computer';
@@ -38,7 +39,7 @@ function useCycle(n: number, ms: number) {
 
 /* ---------------- clips ---------------- */
 
-function Clip({ name, label }: { name: string; label: string }) {
+function Clip({ name, label, square }: { name: string; label: string; square?: boolean }) {
   const v = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [user, setUser] = useState<boolean | null>(still() ? false : null); // null: follow scrolling
@@ -52,7 +53,7 @@ function Clip({ name, label }: { name: string; label: string }) {
   }, [user]);
   const toggle = () => { const el = v.current; if (!el) return; if (el.paused) { setUser(true); void el.play(); } else { setUser(false); el.pause(); } };
   return (
-    <div className="gd-phone">
+    <div className={square ? 'gd-phone gd-square' : 'gd-phone'}>
       <video ref={v} poster={`/guide/${name}.webp`} muted loop playsInline preload="none"
         aria-label={label} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}>
         <source src={`/guide/${name}.webm`} type="video/webm" />
@@ -222,6 +223,7 @@ function Encryption101() {
     <section aria-labelledby="enc">
       <h2 id="enc">Encryption 101</h2>
       <p>Encryption turns your words into scrambled letters that only your key can turn back. Think of a locked box: the server keeps the box; you keep the key.</p>
+      <Clip square name="encryption" label="Explainer: your phone scrambles an entry with your key, the server stores only the scramble, someone else can't open it, and your other phone opens it with your key" />
 
       <h3 className="gd-h3">Why it matters</h3>
       <ul className="gd-why">
@@ -263,6 +265,118 @@ function Encryption101() {
   );
 }
 
+
+/* ---------------- who it's for ---------------- */
+
+type How = 'voice' | 'text' | 'video';
+type Moment = { when: string; how: How; say: string };
+type Case = { id: string; icon: React.ReactNode; who: string; pain: string; secret: string; day: Moment[]; ask: string; clip?: string; clipLabel?: string };
+const HOW: Record<How, { icon: React.ReactNode; label: string }> = {
+  voice: { icon: <Mic aria-hidden />, label: 'Voice note' },
+  text: { icon: <Type aria-hidden />, label: 'Typed' },
+  video: { icon: <Video aria-hidden />, label: 'Video' },
+};
+const CASES: Case[] = [
+  { id: 'founder', icon: <Briefcase />, who: 'The founder',
+    pain: 'So much happens that last week is a blur. And there’s nobody you can be fully honest with.',
+    secret: 'Your doubts and plans aren’t for your team or investors.',
+    day: [
+      { when: 'Morning', how: 'voice', say: 'Office today. Two or three meetings, then a catch-up with my developer. If it’s calm, Avengers tonight.' },
+      { when: 'Lunch', how: 'text', say: 'Investor call went well. Demo crashed though.' },
+      { when: 'Evening', how: 'voice', say: 'Plan fell apart: bugs all day. Left after half an hour and went out to recharge. Best call I made. Happy today.' },
+    ], ask: 'What did I do this week?', clip: 'voice', clipLabel: 'Recording a quick voice note' },
+  { id: 'maker', icon: <Code />, who: 'The developer building an app',
+    pain: 'You ship every day, then can’t say what changed or why you decided it.',
+    secret: 'Half-built ideas and dead ends stay yours.',
+    day: [
+      { when: 'Morning', how: 'text', say: 'Today: fix the login bug, then the share card.' },
+      { when: 'Afternoon', how: 'video', say: '20 seconds of the new screen working.' },
+      { when: 'Night', how: 'voice', say: 'Login bug was a time zone thing. Shipped. Tired but proud.' },
+    ], ask: 'What did I ship this month?', clip: 'video', clipLabel: 'Recording a short video log' },
+  { id: 'artist', icon: <Palette />, who: 'The artist',
+    pain: 'Ideas show up on a walk or in a queue, and they’re gone by the time you sit down.',
+    secret: 'Unfinished work and doubts aren’t for an audience.',
+    day: [
+      { when: 'Morning', how: 'voice', say: 'Want to paint the market at sunrise. The orange on the stalls.' },
+      { when: 'Midday', how: 'video', say: 'The street, right now. This light!' },
+      { when: 'Evening', how: 'text', say: 'Sketch didn’t work. Trying a wider frame tomorrow.' },
+    ], ask: 'What ideas did I have this week?', clip: 'share', clipLabel: 'Making a share card' },
+  { id: 'prep', icon: <Target />, who: 'Preparing for something',
+    pain: 'An interview, an exam, a talk. Big goals feel huge; you start strong, then drop off.',
+    secret: 'Practice is messy. Nobody needs to see the bad takes.',
+    day: [
+      { when: 'Morning', how: 'text', say: '15 minutes of speaking practice before work. Ticked.' },
+      { when: 'Lunch', how: 'voice', say: 'Practised my intro out loud. Better than Monday.' },
+      { when: 'Evening', how: 'text', say: 'Skipped the mock test. Doing it first thing tomorrow.' },
+    ], ask: 'How regular was I this week?', clip: 'habits', clipLabel: 'Ticking off habit steps' },
+  { id: 'life', icon: <Sun />, who: 'Just living your life',
+    pain: 'Instagram and YouTube are public and a lot of work. Journal apps want long writing you never finish.',
+    secret: 'No likes, no followers, no posting. Just you.',
+    day: [
+      { when: 'Morning', how: 'voice', say: 'Slept badly. Coffee, then a slow start.' },
+      { when: 'Afternoon', how: 'text', say: 'Lunch with mum. She laughed at my old photos.' },
+      { when: 'Night', how: 'voice', say: 'Good day in the end. Grateful for small things.' },
+    ], ask: 'When did I feel really good this month?' },
+];
+
+function WeekMood() {
+  const days = [['M', '🙂'], ['T', '😐'], ['W', '😔'], ['T', '😔'], ['F', '🙂'], ['S', '😊'], ['S', '😊']];
+  return <div className="gd-mood" role="img" aria-label="A week of moods: a dip mid-week, better by the weekend">{days.map(([d, e], k) => <span key={k}><b>{e}</b><small>{d}</small></span>)}</div>;
+}
+
+function WhoFor() {
+  return (
+    <>
+      <section className="gd-two" aria-labelledby="two">
+        <h1 id="two">Who it's for</h1>
+        <p><b>Like a vlog, but private.</b> When something happens, don't think. Pick up your phone and say what you're feeling, seeing or planning. That's it.</p>
+        <p>It's someone to talk to and vent to, any time of day. If it takes more than two steps, you won't do it, so nothing here does.</p>
+        <ul className="gd-chips" aria-label="Everything in two steps">
+          <li><Mic aria-hidden /> Hold, talk, let go</li>
+          <li><Type aria-hidden /> Type, Enter</li>
+          <li><Video aria-hidden /> Tap camera, record</li>
+        </ul>
+        <ol className="gd-rhythm" aria-label="A day with seouk26">
+          <li><b>Morning</b><span>Say your plan</span></li>
+          <li><b>During the day</b><span>A quick update</span></li>
+          <li><b>Evening</b><span>What really happened</span></li>
+          <li><b>Later</b><span>Ask looks back for you</span></li>
+        </ol>
+      </section>
+      {CASES.map((c) => (
+        <section key={c.id} className="gd-case" aria-labelledby={`c-${c.id}`}>
+          <div className="gd-case-head">
+            <span className="gd-node-ico" aria-hidden>{c.icon}</span>
+            <div><h2 id={`c-${c.id}`}>{c.who}</h2><p>{c.pain}</p></div>
+          </div>
+          <div className="gd-case-body">
+            <div>
+              <h3>A day</h3>
+              <ol className="gd-day">
+                {c.day.map((m) => (
+                  <li key={m.when}>
+                    <span className="gd-day-when">{m.when}</span>
+                    <span className="gd-day-how" aria-label={HOW[m.how].label} role="img">{HOW[m.how].icon}</span>
+                    <q>{m.say}</q>
+                  </li>
+                ))}
+              </ol>
+              <p className="gd-askline"><Sparkles aria-hidden /> Later, ask: <b>“{c.ask}”</b></p>
+              <p className="gd-secret"><Lock aria-hidden /> {c.secret}</p>
+            </div>
+            {c.clip ? <Clip name={c.clip} label={c.clipLabel ?? c.who} /> : <WeekMood />}
+          </div>
+        </section>
+      ))}
+      <section aria-labelledby="yours">
+        <h2 id="yours">Not on the list?</h2>
+        <p>Students, parents, freelancers, planners, anyone learning something new: if you want to remember your days without posting them anywhere, it's for you.</p>
+        <a className="btn-primary land-btn" href="/#request">Request access</a>
+      </section>
+    </>
+  );
+}
+
 /* ---------------- page ---------------- */
 
 const FEATURES = [
@@ -290,25 +404,22 @@ const PRIVATE: Node[] = [
 ];
 
 export function Guide() {
-  const [tab, setTab] = useState<'use' | 'enc'>(() => (location.hash === '#encryption' ? 'enc' : 'use'));
+  type Tab = 'use' | 'who' | 'enc';
+  const fromHash = (): Tab => (location.hash === '#encryption' ? 'enc' : location.hash === '#who' ? 'who' : 'use');
+  const [tab, setTab] = useState<Tab>(fromHash);
   useEffect(() => {
-    document.title = tab === 'enc' ? 'Encryption 101 · seouk26' : 'How to use seouk26';
-    const f = () => setTab(location.hash === '#encryption' ? 'enc' : 'use');
+    document.title = tab === 'enc' ? 'Encryption 101 · seouk26' : tab === 'who' ? 'Who seouk26 is for' : 'How to use seouk26';
+    const f = () => setTab(fromHash());
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f);
   }, [tab]);
-  const pick = (t: 'use' | 'enc') => { history.replaceState(null, '', t === 'enc' ? '#encryption' : location.pathname); setTab(t); scrollTo(0, 0); };
+  const pick = (t: Tab) => { history.replaceState(null, '', t === 'enc' ? '#encryption' : t === 'who' ? '#who' : location.pathname); setTab(t); scrollTo(0, 0); };
   return (
     <main className="land guide">
-      <header className="land-top">
-        <a className="land-brand" href="/"><img src="/icons/icon-192.png" alt="" width={32} height={32} /><b>seouk26</b><span>a.journal.loop</span></a>
-        <a className="land-login-link" href="/login">Log in</a>
-      </header>
-      <div className="gd-tabs" role="tablist" aria-label="Guide">
-        <button role="tab" id="t-use" aria-controls="p-use" aria-selected={tab === 'use'} className={tab === 'use' ? 'on' : ''} onClick={() => pick('use')}>How to use</button>
-        <button role="tab" id="t-enc" aria-controls="p-enc" aria-selected={tab === 'enc'} className={tab === 'enc' ? 'on' : ''} onClick={() => pick('enc')}><Lock aria-hidden /> Encryption 101</button>
-      </div>
-      {tab === 'enc' ? (
-        <div className="gd-panel" role="tabpanel" id="p-enc" aria-labelledby="t-enc">
+      <SiteHeader page={tab} onPick={pick} />
+      {tab === 'who' ? (
+        <div className="gd-panel" id="p-who"><WhoFor /></div>
+      ) : tab === 'enc' ? (
+        <div className="gd-panel" id="p-enc">
           <Encryption101 />
           <section aria-labelledby="priv">
             <h2 id="priv">The journey of one entry</h2>
@@ -321,7 +432,7 @@ export function Guide() {
           </section>
         </div>
       ) : (
-      <div className="gd-panel" role="tabpanel" id="p-use" aria-labelledby="t-use">
+      <div className="gd-panel" id="p-use">
 
       <section className="gd-hero">
         <div>

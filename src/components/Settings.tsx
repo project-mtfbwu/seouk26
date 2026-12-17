@@ -44,6 +44,10 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
     <section className="view">
       <Header title="Settings" onBack={() => back({ name: 'journal' })} />
       <div className="ios">
+        <Group title="Account" foot="Your journal stays in your account. Log in again with your e-mail code.">
+          <Row icon={<UserRound />} tone="blue" label={acct?.signedIn ? 'Signed in' : 'Account'} detail={acct?.email ?? (acct === null ? 'Offline: can’t check right now' : undefined)} />
+          <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out of seouk26 on this device?')) logOut(); }} chevron />
+        </Group>
         <Group title="App">
           {!isStandalone() && (canInstall
             ? <Row icon={<Download />} tone="blue" label="Install seouk26" detail="Works offline, opens like an app" onClick={() => void install()} chevron />
@@ -69,12 +73,6 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
-        {acct?.signedIn && (
-          <Group title="Account" foot="Signed in with your Cloudflare login.">
-            <Row icon={<UserRound />} tone="blue" label="Signed in" detail={acct.email} />
-            <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out? Your journal stays in your account; sign in again to open it.')) logOut(); }} chevron />
-          </Group>
-        )}
         {acct?.signedIn && <RequestsGroup />}
         <Group title="Recovery phrase" foot="Your spare key. Write it down and keep it safe.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />

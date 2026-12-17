@@ -34,17 +34,20 @@ function seed() {
   s.createNote('journal', { body: 'Coffee with Sam. Plans for the weekend trip.', createdAt: now - 40 * 60e3 });
 }
 
-async function clip(browser, name, run) {
+async function clip(browser, name, run, o = {}) {
+  const w = o.w ?? W, h = o.h ?? H;
   const dir = path.join(TMP, name); fs.rmSync(dir, { recursive: true, force: true });
-  const c = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light',
-    permissions: ['camera', 'microphone'], recordVideo: { dir, size: { width: W * 2, height: H * 2 } } });
+  const c = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, isMobile: !o.page, hasTouch: !o.page, colorScheme: 'light',
+    permissions: ['camera', 'microphone'], recordVideo: { dir, size: { width: w, height: h } } });
   await c.addInitScript(() => { localStorage.setItem('sk:test', '1'); });
   await c.addInitScript(FINGER);
   const t0 = Date.now();
   const p = await c.newPage();
-  await p.goto(URL);
-  await p.waitForFunction(() => window.__sk && window.__sk.getState().ready && window.__sk.getState().keys);
-  await p.evaluate(seed);
+  if (!o.page) {
+    await p.goto(URL);
+    await p.waitForFunction(() => window.__sk && window.__sk.getState().ready && window.__sk.getState().keys);
+    await p.evaluate(seed);
+  }
   let start = 0;
   const mark = async () => { await p.waitForTimeout(400); start = (Date.now() - t0) / 1000; };
   await run(p, mark);
@@ -54,8 +57,8 @@ async function clip(browser, name, run) {
   const src = await video.path();
   const mp4 = `${OUT}/${name}.mp4`, poster = `${TMP}/${name}.png`;
   const len = (end - start).toFixed(2);
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', start.toFixed(2), '-i', src, '-t', len, '-vf', 'fps=24,scale=540:-2:flags=lanczos', '-an',
-    '-c:v', 'libx264', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '30', '-preset', 'slow', '-movflags', '+faststart', mp4]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', start.toFixed(2), '-i', src, '-t', len, '-vf', 'fps=24,crop=floor(iw/2)*2:floor(ih/2)*2', '-an',
+    '-c:v', 'libx264', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '26', '-preset', 'slow', '-movflags', '+faststart', mp4]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp4, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '42', '-row-mt', '1', '-deadline', 'good', '-an', `${OUT}/${name}.webm`]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-sseof', '-0.3', '-i', mp4, '-frames:v', '1', poster]);
   execFileSync('python3', ['-c', `from PIL import Image; Image.open('${poster}').convert('RGB').save('${OUT}/${name}.webp', 'WEBP', quality=72, method=6)`]);
@@ -120,6 +123,11 @@ const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = aw
     for (const s of ['Orbit', 'Poster', 'Signal']) { await tap(p, p.getByRole('radio', { name: s })); await p.waitForTimeout(1100); }
     await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; });
   });
+
+  if (want('encryption')) await clip(b, 'encryption', async (p, mark) => {
+    await p.goto('file://' + path.resolve('tests/explainers/encryption.html')); await p.waitForLoadState('load'); await mark();
+    await p.waitForFunction(() => window.__done, null, { timeout: 30000 });
+  }, { page: true, w: 540, h: 540 });
 
   await b.close();
 })().catch((e) => { console.error('✗', e.message); process.exit(1); });

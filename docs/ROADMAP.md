@@ -87,7 +87,9 @@ Tags keep using `tags[]`; inline `#tags` in the text are derived on read, never 
 
 ## Open gaps (logged 15 Dec 2026, to do later)
 
-1. **Shared users private from the owner (encryption).** Sign-in now keeps each person's
+1. **Shared users private from the owner (encryption).** A passkey lock was built (Dec 2026) and
+   then retired at the owner's request because iPhones without iCloud Keychain showed a QR code
+   instead of Face ID. Sign-in again keeps each person's
    recovery phrase sealed under the Worker secret `ACCOUNT_SECRET` (custodial): whoever holds
    that secret plus D1 can open any journal. Fix: wrap the phrase on the device with a passkey
    (WebAuthn PRF) or a password (Argon2id) before upload, so the server stores only a box it
@@ -98,3 +100,6 @@ Tags keep using `tags[]`; inline `#tags` in the text are derived on read, never 
    in pieces instead of downloading the whole file first.
 3. **Local AI tests behind Access.** `wrangler dev` uses the remote AI binding, which now hits
    Access; needs an Access service token for dev. Until then local runs use `wrangler.noai.jsonc`.
+4. **Download everything (export).** Let a person download their whole journal (entries, notes,
+   tasks, habits, voice notes and videos) as one file they can keep: decrypted on the device,
+   e.g. a ZIP of Markdown + media, plus an encrypted backup option. Logged 17 Dec 2026.

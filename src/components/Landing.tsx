@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check, Lock, LogIn, Mic, NotebookPen, Share2 } from 'lucide-react';
 import { requestAccess } from '../lib/account';
+import { SiteHeader } from './SiteHeader';
 
 const SHOTS = [
   { src: '/landing/journal.webp', alt: 'The journal: a voice note with its waveform and a written entry', cap: 'Talk instead of typing', icon: <Mic aria-hidden /> },
@@ -16,10 +17,7 @@ export function Landing() {
   const [open, setOpen] = useState(false);
   return (
     <main className="land">
-      <header className="land-top">
-        <a className="land-brand" href="/"><img src="/icons/icon-192.png" alt="" width={32} height={32} /><b>seouk26</b><span>a.journal.loop</span></a>
-        <nav className="land-nav"><a href="/guide">How it works</a><a className="land-login-link" href="/login">Log in</a></nav>
-      </header>
+      <SiteHeader page="home" />
 
       <section className="land-hero">
         <h1>Your private journal.</h1>
