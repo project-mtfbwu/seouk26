@@ -67,7 +67,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number, lines = 
 export const STYLES = [
   { id: 'frame', label: 'Frame', accent: 'yellow' }, { id: 'handset', label: 'Handset', accent: 'lime' },
   { id: 'signal', label: 'Signal', accent: 'red' }, { id: 'poster', label: 'Poster', accent: 'yellow' },
-  { id: 'classic', label: 'Classic', accent: 'cream' },
+  { id: 'classic', label: 'Classic', accent: 'cream' }, { id: 'orbit', label: 'Orbit', accent: 'cream' },
 ] as const;
 export type Style = (typeof STYLES)[number]['id'];
 export const ACCENTS = [
@@ -350,6 +350,60 @@ function drawClassic(c: Ctx) {
   ctx.shadowColor = 'transparent';
 }
 
+/* ---------- Orbit: full-bleed picture, one huge number with a ring of words turning around it ---------- */
+function drawOrbit(c: Ctx) {
+  const { ctx, W, H, o, acc } = c, st = o.stats, sq = o.fmt === 'square', story = o.fmt === 'story';
+  paintBg(c);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 2; ctx.fillStyle = '#fff';
+  // corners: brand and date, low enough to clear the Stories progress bar and name
+  const P = 64, top = story ? Math.round(H * 0.2) : sq ? 96 : 110;
+  ctx.font = `800 ${sq ? 30 : 34}px ${c.sans}`; ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left'; ctx.fillText(BRAND, P, top);
+  ctx.textAlign = 'right'; ctx.fillText(shortWhen(st), W - P, top);
+  // the number: the streak when there is one, else everything logged
+  const streak = st.streak >= 2, n = String(streak ? st.streak : st.total);
+  const cx = W / 2, cy = story ? H * 0.47 : H * 0.46;
+  let fs = sq ? 300 : 360; ctx.font = `900 ${fs}px ${c.heavy}`;
+  while (fs > 120 && ctx.measureText(n).width > W * 0.5) { fs -= 10; ctx.font = `900 ${fs}px ${c.heavy}`; }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  const m = ctx.measureText(n), capH = m.actualBoundingBoxAscent || fs * 0.72;
+  ctx.fillText(n, cx, cy + capH / 2);
+  // the ring: words around the number, turning slowly in a video (one turn every 12 s)
+  const word = streak ? `DAY STREAK · ${st.period === 'today' ? 'ON A ROLL' : 'KEEP GOING'}` : st.period === 'today' ? 'LOGGED TODAY' : 'LOGGED THIS WEEK';
+  const r = Math.max(Math.max(m.width, capH) / 2 + (sq ? 70 : 84), W * (sq ? 0.2 : 0.23));
+  const rf = sq ? 36 : 42; ctx.font = `700 ${rf}px ${c.sans}`;
+  const unit = `${word} · `, uw = ctx.measureText(unit).width, circ = 2 * Math.PI * r;
+  const ring = unit.repeat(Math.max(1, Math.floor(circ / uw)));
+  const spread = circ / ctx.measureText(ring).width; // stretch so the ring closes evenly
+  const t = o.img instanceof HTMLVideoElement ? o.img.currentTime : 0;
+  let a = -Math.PI / 2 + (t / 12) * Math.PI * 2;
+  ctx.fillStyle = acc; ctx.textBaseline = 'middle';
+  for (const ch of ring) {
+    const w = ctx.measureText(ch).width * spread;
+    a += w / 2 / r;
+    ctx.save(); ctx.translate(cx + r * Math.cos(a), cy + r * Math.sin(a)); ctx.rotate(a + Math.PI / 2); ctx.fillText(ch, 0, 0); ctx.restore();
+    a += w / 2 / r;
+  }
+  // two lines at the bottom: the counts, then the motivation line
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'alphabetic';
+  const foot = story ? H * 0.8 : H - (sq ? 120 : 150), lf = sq ? 30 : 34;
+  ctx.font = `800 ${lf}px ${c.sans}`;
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+  // wrap whole items, never inside one ("3 MINUTES RECORDED" stays together)
+  const counts: string[] = [];
+  for (const item of o.tiles.slice(0, 4).map((x) => tileText(x).toUpperCase())) {
+    const last = counts[counts.length - 1];
+    if (last && ctx.measureText(`${last} • ${item}`).width <= W - 2 * P) counts[counts.length - 1] = `${last} • ${item}`;
+    else if (counts.length < 2) counts.push(item); else break;
+  }
+  counts.forEach((l, k) => ctx.fillText(l, cx, foot + k * (lf + 14)));
+  ctx.font = `600 ${lf - 4}px ${c.sans}`; ctx.globalAlpha = 0.92;
+  const tail = wrap(ctx, `${(o.line || TAG).toUpperCase()} • ${TAG}`, W - 2 * P, 1)[0];
+  ctx.fillText(tail, cx, foot + counts.length * (lf + 14) + 10);
+  ctx.restore();
+}
+
 export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const { w: W, h: H } = FORMATS[o.fmt];
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -364,7 +418,7 @@ export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
     mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
   };
   ctx.textBaseline = 'alphabetic';
-  ({ frame: drawFrame, handset: drawHandset, signal: drawSignal, poster: drawPoster, classic: drawClassic } as const)[o.style ?? 'frame'](c);
+  ({ frame: drawFrame, handset: drawHandset, signal: drawSignal, poster: drawPoster, classic: drawClassic, orbit: drawOrbit } as const)[o.style ?? 'frame'](c);
 }
 
 /* ---------- Video card: the same card drawn over a video, recorded on the device ---------- */
