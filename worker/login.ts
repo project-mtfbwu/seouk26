@@ -96,8 +96,9 @@ async function humanCheck(env: LoginEnv, req: Request, token: unknown): Promise<
   try {
     const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
     const j = (await r.json()) as { success?: boolean; hostname?: string; action?: string };
+    if (!j.success) console.warn('turnstile said no', JSON.stringify((j as { 'error-codes'?: string[] })['error-codes'] ?? []));
     return j.success === true && (j.action ?? 'login') === 'login';
-  } catch { return false; }
+  } catch (e) { console.error('turnstile verify failed', (e as Error).message); return false; }
 }
 
 loginRoutes.get('/config', (c) => c.json({ sitekey: c.env.TURNSTILE_SECRET ? c.env.TURNSTILE_SITEKEY ?? null : null }));
