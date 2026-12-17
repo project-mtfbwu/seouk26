@@ -20,7 +20,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // The API is never cached here: notes and media are cached as ciphertext in IndexedDB by the app.
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || /\.(mp4|webm)$/.test(url.pathname)) return; // video: straight from the network (byte ranges)
   if (e.request.mode === 'navigate') {
     // Network first so updates land quickly; the cached shell when offline.
     e.respondWith(fetch(e.request).catch(() => caches.match('/', { ignoreSearch: true })));

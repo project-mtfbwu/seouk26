@@ -36,8 +36,18 @@ export default {
       path = '/index.html'; // single-page app fallback
     }
     const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : path === '/sw.js' || path === '/index.html' ? 'no-cache' : 'public, max-age=3600';
-    return new Response(req.method === 'HEAD' ? null : bytes(path), {
-      headers: { ...SECURITY, 'content-type': ASSETS[path].type, 'cache-control': cacheControl },
-    });
+    const headers: Record<string, string> = { ...SECURITY, 'content-type': ASSETS[path].type, 'cache-control': cacheControl, 'accept-ranges': 'bytes' };
+    const all = bytes(path);
+    // Safari plays a video only from a server that answers byte ranges.
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
+    if (m && (m[1] || m[2])) {
+      const size = all.length;
+      let start = m[1] ? Number(m[1]) : size - Number(m[2]);
+      let end = m[1] && m[2] ? Number(m[2]) : size - 1;
+      start = Math.max(0, start); end = Math.min(end, size - 1);
+      if (start > end) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${size}` } });
+      return new Response(req.method === 'HEAD' ? null : all.slice(start, end + 1), { status: 206, headers: { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) } });
+    }
+    return new Response(req.method === 'HEAD' ? null : all, { headers });
   },
 } satisfies ExportedHandler;

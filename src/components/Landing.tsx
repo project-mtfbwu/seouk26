@@ -50,7 +50,7 @@ export function Landing() {
         )}
       </section>
 
-      <footer className="land-foot"><a href="/guide">How to use seouk26</a> · a.journal.loop</footer>
+      <footer className="land-foot"><a href="/guide">How to use seouk26</a> · <a href="/guide#encryption">Encryption 101</a></footer>
     </main>
   );
 }

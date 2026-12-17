@@ -12,21 +12,59 @@ const fail = (m) => { throw new Error(m); };
     const errs = []; p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(URL + 'guide');
     await p.getByRole('heading', { name: 'What is seouk26?' }).waitFor();
-    const steps = await p.getByRole('tabpanel').innerText();
+    const steps = await p.getByRole('tabpanel', { name: /steps/ }).innerText();
     if (!steps.includes(first)) fail(`${name}: wrong install steps first: ${steps}`);
     if (name === 'iPhone') {
       await uxCheck(p, 'guide (light)', {}); await p.screenshot({ path: 'test-results/guide-phone.png', fullPage: true });
       await p.emulateMedia({ colorScheme: 'dark' }); await uxCheck(p, 'guide (dark)', {}); await p.screenshot({ path: 'test-results/guide-phone-dark.png' });
       await p.emulateMedia({ colorScheme: 'light' });
       await p.getByRole('tab', { name: 'Android' }).click();
-      if (!(await p.getByRole('tabpanel').innerText()).includes('Install app')) fail('tabs do not switch');
+      if (!(await p.getByRole('tabpanel', { name: /steps/ }).innerText()).includes('Install app')) fail('tabs do not switch');
       if (await p.getByText(/passkey/i).count()) fail('guide mentions passkeys');
+      // clips: the hero plays by itself, has a pause button, and all six feature clips exist
+      await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(300);
+      await p.waitForFunction(() => { const v = document.querySelector('.gd-hero video'); return v && !v.paused && v.currentTime > 0.3; }, null, { timeout: 15000 });
+      await p.getByRole('button', { name: /^Pause: A voice note/ }).click();
+      if (!(await p.evaluate(() => document.querySelector('.gd-hero video').paused))) fail('pause button did not pause');
+      if (await p.locator('.gd-features video').count() !== 6) fail('expected 6 feature clips');
+      const sizes = await p.evaluate(async () => Promise.all([...document.querySelectorAll('video source')].map(async (v) => { const r = await fetch(v.src, { headers: { range: 'bytes=0-99' } }); return [r.status, r.headers.get('content-type')]; })));
+      if (sizes.some(([st, ty]) => !(st === 206 || st === 200) || !/video\/(mp4|webm)/.test(ty))) fail('clips not served as video: ' + JSON.stringify(sizes));
+      // the flow chart moves on by itself
+      const flow = p.locator('.gd-flow').first(); await flow.scrollIntoViewIfNeeded();
+      const at = () => flow.locator('li.on .gd-node b').textContent();
+      const a0 = await at(); await p.waitForTimeout(2300); if ((await at()) === a0) fail('flow chart did not advance');
+      ok('clips play and pause, flow chart animates');
+      await p.screenshot({ path: 'test-results/guide-flow.png' });
+      // Encryption tab: real scramble, tamper refused, UX both themes
+      await p.getByRole('tab', { name: 'Encryption 101' }).click();
+      await p.getByRole('heading', { name: 'Encryption 101' }).waitFor();
+      if (!(await p.evaluate(() => location.hash === '#encryption'))) fail('tab not in the URL');
+      const ct = p.locator('.gd-try-ct'); const c1 = await ct.textContent();
+      await p.getByLabel('Type something').fill('Coffee with Sam. Felt great.'); await p.waitForTimeout(200);
+      if ((await ct.textContent()) === c1 || /Coffee/.test(await ct.textContent())) fail('scramble does not change or shows the text');
+      if (!(await p.locator('.gd-try-ok').textContent()).includes('Coffee with Sam')) fail('phone did not open it');
+      await p.getByRole('button', { name: 'Change one bit on the server' }).click();
+      await p.getByText('Refused: someone changed it').waitFor();
+      await uxCheck(p, 'encryption tab (light)', {}); await p.screenshot({ path: 'test-results/guide-encryption.png', fullPage: true });
+      await p.emulateMedia({ colorScheme: 'dark' }); await uxCheck(p, 'encryption tab (dark)', {}); await p.emulateMedia({ colorScheme: 'light' });
+      ok('Encryption 101 tab: live scramble, tamper is refused, linked by URL');
+      await p.goto(URL + 'guide#encryption'); await p.getByRole('heading', { name: 'Encryption 101' }).waitFor();
+      await p.getByRole('tab', { name: 'How to use' }).click(); await p.getByRole('heading', { name: 'What is seouk26?' }).waitFor();
+      const inst = p.locator('.gd-install'); await inst.scrollIntoViewIfNeeded(); await p.waitForTimeout(2400);
+      await p.screenshot({ path: 'test-results/guide-install.png' });
     }
     if (name === 'desktop') await p.screenshot({ path: 'test-results/guide-desktop.png' });
     if (errs.length) fail(`${name}: page errors ${errs.join(' | ')}`);
     ok(`${name}: guide opens signed out, shows the right install steps first`);
     await c.close();
   }
+  { const c = await b.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce' }); const p = await c.newPage();
+    await p.goto(URL + 'guide'); await p.waitForTimeout(2500);
+    if (await p.evaluate(() => [...document.querySelectorAll('video')].some((v) => !v.paused))) fail('a clip plays with reduced motion');
+    const f = p.locator('.gd-flow li.on .gd-node b').first(); const t0 = await f.textContent(); await p.waitForTimeout(2300);
+    if ((await f.textContent()) !== t0) fail('flow moves with reduced motion');
+    await uxCheck(p, 'guide (reduced motion)', {});
+    ok('reduced motion: nothing plays or moves by itself'); await c.close(); }
   const c = await b.newContext({ ...devices['iPhone 13'] }); const p = await c.newPage();
   await c.addCookies([{ name: 'dev_access_gate', value: '1', url: URL }]);
   await p.goto(URL); await p.getByRole('heading', { name: 'Your private journal.' }).waitFor();

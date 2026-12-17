@@ -1,0 +1,125 @@
+// Records the guide's looping demo clips from the real app with sample data:
+//   node tests/guide-clips.cjs   (needs `wrangler dev` on :8787, ffmpeg)
+// Each clip: Playwright screen recording → trimmed to the action → H.264 MP4 + WebP poster in public/guide/.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const URL = process.env.SK_URL || 'http://127.0.0.1:8787/';
+const TMP = process.env.CLIP_TMP || path.join(require('os').tmpdir(), 'sk-clips');
+const CAM = process.env.CLIP_CAM; // optional .y4m for the fake camera
+const OUT = 'public/guide';
+fs.mkdirSync(TMP, { recursive: true }); fs.mkdirSync(OUT, { recursive: true });
+const W = 390, H = 844;
+
+// A soft circle where the "finger" touches, so viewers can follow the taps.
+const FINGER = () => {
+  const css = document.createElement('style');
+  css.textContent = `.sk-finger{position:fixed;z-index:2147483647;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(0,120,212,.28);border:2px solid rgba(0,120,212,.75);pointer-events:none;transform:scale(.6);opacity:0;transition:transform .18s,opacity .18s}.sk-finger.on{transform:scale(1);opacity:1}`;
+  const f = document.createElement('div'); f.className = 'sk-finger';
+  const add = () => { document.head.appendChild(css); document.body.appendChild(f); };
+  if (document.body) add(); else addEventListener('DOMContentLoaded', add);
+  const at = (e) => { f.style.left = e.clientX + 'px'; f.style.top = e.clientY + 'px'; };
+  addEventListener('pointerdown', (e) => { at(e); f.classList.add('on'); }, true);
+  addEventListener('pointermove', at, true);
+  addEventListener('pointerup', () => setTimeout(() => f.classList.remove('on'), 140), true);
+};
+
+function seed() {
+  const s = window.__sk, now = Date.now(), Hr = 3600e3;
+  const peaks = Array.from({ length: 64 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11)));
+  s.createNote('journal', { body: 'Long walk after work. Finally cracked the onboarding flow 🎉', mood: '😊', createdAt: now - 5 * Hr });
+  s.createNote('journal', { attachments: [{ kind: 'audio', blobId: 'demo-a1', mime: 'audio/mp4', duration: 47, size: 1, peaks, createdAt: now - 2 * Hr,
+    transcript: { text: 'Quick one before bed. Today felt slow but I showed up.', lang: 'en' } }], createdAt: now - 2 * Hr });
+  s.createNote('journal', { body: 'Coffee with Sam. Plans for the weekend trip.', createdAt: now - 40 * 60e3 });
+}
+
+async function clip(browser, name, run) {
+  const dir = path.join(TMP, name); fs.rmSync(dir, { recursive: true, force: true });
+  const c = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light',
+    permissions: ['camera', 'microphone'], recordVideo: { dir, size: { width: W * 2, height: H * 2 } } });
+  await c.addInitScript(() => { localStorage.setItem('sk:test', '1'); });
+  await c.addInitScript(FINGER);
+  const t0 = Date.now();
+  const p = await c.newPage();
+  await p.goto(URL);
+  await p.waitForFunction(() => window.__sk && window.__sk.getState().ready && window.__sk.getState().keys);
+  await p.evaluate(seed);
+  let start = 0;
+  const mark = async () => { await p.waitForTimeout(400); start = (Date.now() - t0) / 1000; };
+  await run(p, mark);
+  await p.waitForTimeout(1200);
+  const end = (Date.now() - t0) / 1000;
+  const video = p.video(); await c.close();
+  const src = await video.path();
+  const mp4 = `${OUT}/${name}.mp4`, poster = `${TMP}/${name}.png`;
+  const len = (end - start).toFixed(2);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', start.toFixed(2), '-i', src, '-t', len, '-vf', 'fps=24,scale=540:-2:flags=lanczos', '-an',
+    '-c:v', 'libx264', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '30', '-preset', 'slow', '-movflags', '+faststart', mp4]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', mp4, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '42', '-row-mt', '1', '-deadline', 'good', '-an', `${OUT}/${name}.webm`]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-sseof', '-0.3', '-i', mp4, '-frames:v', '1', poster]);
+  execFileSync('python3', ['-c', `from PIL import Image; Image.open('${poster}').convert('RGB').save('${OUT}/${name}.webp', 'WEBP', quality=72, method=6)`]);
+  console.log('✓', name, len + 's', Math.round(fs.statSync(mp4).size / 1024) + ' KB mp4,', Math.round(fs.statSync(`${OUT}/${name}.webm`).size / 1024) + ' KB webm');
+}
+
+const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = await loc.boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(120); await p.mouse.up(); await p.waitForTimeout(500); };
+
+(async () => {
+  const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...(CAM ? [`--use-file-for-fake-video-capture=${CAM}`] : [])];
+  const b = await chromium.launch({ channel: 'chromium', args });
+  const only = process.argv[2];
+  const want = (n) => !only || only === n;
+
+  if (want('voice')) await clip(b, 'voice', async (p, mark) => {
+    await p.goto(URL + '#/journal'); await p.waitForTimeout(800); await mark();
+    const mic = p.getByLabel('Hold to record a voice note'); const m = await mic.boundingBox();
+    await p.mouse.move(m.x + m.width / 2, m.y + m.height / 2); await p.waitForTimeout(400);
+    await p.mouse.down(); await p.waitForTimeout(3200); await p.mouse.up();
+    await p.waitForFunction(() => document.querySelectorAll('.post .vn').length >= 2, null, { timeout: 10000 });
+  });
+
+  if (want('video')) await clip(b, 'video', async (p, mark) => {
+    await p.goto(URL + '#/journal'); await p.waitForTimeout(800); await mark();
+    await tap(p, p.getByLabel('Record a video journal')); await p.waitForTimeout(900);
+    await tap(p, p.getByLabel('Start recording')); await p.waitForTimeout(3500);
+    await tap(p, p.getByLabel('Stop recording'));
+    await p.locator('.post .media').first().waitFor({ timeout: 15000 }); await p.waitForTimeout(600);
+  });
+
+  if (want('notes')) await clip(b, 'notes', async (p, mark) => {
+    const id = await p.evaluate(() => window.__sk.createNote('note', {}).id);
+    await p.goto(URL + '#/item/' + id); await p.getByLabel('Title').waitFor(); await mark();
+    await tap(p, p.getByLabel('Title')); await p.keyboard.type('Weekend trip', { delay: 70 }); await p.keyboard.press('Enter');
+    await p.keyboard.type('[] Passport', { delay: 70 }); await p.keyboard.press('Enter');
+    await p.keyboard.type('Charger', { delay: 70 }); await p.keyboard.press('Enter');
+    await p.keyboard.type('Camera', { delay: 70 }); await p.waitForTimeout(500);
+    await tap(p, p.getByRole('checkbox', { name: 'Passport' })); await tap(p, p.getByRole('checkbox', { name: 'Charger' }));
+  });
+
+  if (want('tasks')) await clip(b, 'tasks', async (p, mark) => {
+    await p.goto(URL + '#/tasks'); await p.locator('.tk-fab').waitFor(); await p.waitForTimeout(600); await mark();
+    for (const t of ['Call the dentist', 'Buy milk']) {
+      await tap(p, p.locator('.tk-fab')); await p.locator('#tk-new').waitFor();
+      await p.keyboard.type(t, { delay: 60 }); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+    }
+    const done = p.locator('.tk-row', { hasText: 'Buy milk' }).getByRole('checkbox').first();
+    if (await done.count()) await tap(p, done);
+  });
+
+  if (want('habits')) await clip(b, 'habits', async (p, mark) => {
+    await p.evaluate(() => { location.hash = '#/habits'; });
+    await p.waitForFunction(() => window.__sk.getState().habits.length >= 2, null, { timeout: 15000 }); await p.waitForTimeout(900); await mark();
+    const card = p.locator('.hb-card', { has: p.locator('.hb-title', { hasText: /^Speaking practice$/ }) });
+    await tap(p, card.getByRole('button', { name: /steps done/ })); await p.waitForTimeout(500);
+    await tap(p, card.getByRole('checkbox').nth(0)); await tap(p, card.getByRole('checkbox').nth(1)); await tap(p, card.getByRole('checkbox').nth(2));
+  });
+
+  if (want('share')) await clip(b, 'share', async (p, mark) => {
+    await p.goto(URL + '#/journal'); await p.waitForTimeout(800); await mark();
+    await tap(p, p.getByRole('button', { name: 'Share my day' })); await p.waitForTimeout(1200);
+    for (const s of ['Orbit', 'Poster', 'Signal']) { await tap(p, p.getByRole('radio', { name: s })); await p.waitForTimeout(1100); }
+    await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; });
+  });
+
+  await b.close();
+})().catch((e) => { console.error('✗', e.message); process.exit(1); });
