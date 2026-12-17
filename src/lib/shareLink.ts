@@ -4,6 +4,7 @@
  * which browsers never send to a server: only people holding the link can open it.
  */
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { previewText } from './blocks';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { b64 } from '../crypto/seal';
 import { decryptMedia, encryptMedia } from '../crypto/media';
@@ -46,8 +47,9 @@ function payloadOf(n: Note): SharedPayload {
 /** The opt-in link preview text: the first line, or the first transcript line. */
 export function previewOf(n: Note) {
   const first = (s: string) => s.split('\n').map((x) => x.trim()).find(Boolean) ?? '';
-  const t = first(n.title) || first(n.body) || first(n.attachments.find((a) => a.transcript)?.transcript?.text ?? '');
-  const rest = [n.body, ...n.attachments.map((a) => a.transcript?.text ?? '')].join(' ').replace(/\s+/g, ' ').trim();
+  const body = n.kind === 'note' ? previewText(n.body) : n.body;
+  const t = first(n.title) || first(body) || first(n.attachments.find((a) => a.transcript)?.transcript?.text ?? '');
+  const rest = [body, ...n.attachments.map((a) => a.transcript?.text ?? '')].join(' ').replace(/\s+/g, ' ').trim();
   return { title: t.slice(0, 100), desc: rest.slice(0, 200) };
 }
 

@@ -4,6 +4,7 @@
  * ?embed=1 is the compact version for the embed code.
  */
 import { useEffect, useRef, useState } from 'react';
+import { numbers, parse } from '../lib/blocks';
 import { Check, Loader2, Lock, Pause, Play } from 'lucide-react';
 import { openLink, openMedia, type Opened, type SharedPayload } from '../lib/shareLink';
 import { fmtTime } from '../lib/recorder';
@@ -58,7 +59,7 @@ function Post({ d }: { d: Opened }) {
         {p.mood && <span className="sv-mood" role="img" aria-label="Mood">{p.mood}</span>}
       </header>
       {p.title && <h1 className="sv-title">{p.title}</h1>}
-      {paras.map((t, i) => <p key={i} className="sv-body">{t}</p>)}
+      {p.kind === 'note' ? <NoteLines body={p.body} /> : paras.map((t, i) => <p key={i} className="sv-body">{t}</p>)}
       {p.tasks.length > 0 && (
         <ul className="sv-tasks">
           {p.tasks.map((t, i) => <li key={i} className={t.done ? 'done' : ''}><span className="sv-box" aria-hidden>{t.done && <Check />}</span><span>{t.text}</span><span className="sr-only">{t.done ? ' (done)' : ''}</span></li>)}
@@ -151,5 +152,20 @@ function SharedVoice({ m, n }: { m: Media; n: number }) {
       {state === 'error' && <p className="sv-err" role="alert">Couldn't load the voice note. Try again.</p>}
       <Transcript text={m.transcript} />
     </figure>
+  );
+}
+
+/** A shared note's lines: headings, bullets, numbers and checklists, read-only. */
+function NoteLines({ body }: { body: string }) {
+  const lines = parse(body.trim()), nums = numbers(lines);
+  return (
+    <div className="sv-note">
+      {lines.map((l, i) => l.kind === 'h' ? <h2 key={l.id} className="sv-h">{l.text}</h2>
+        : l.kind === 'p' ? (l.text.trim() ? <p key={l.id} className="sv-body">{l.text}</p> : <div key={l.id} className="sv-gap" />)
+        : <div key={l.id} className={`sv-li sv-${l.kind}${l.done ? ' done' : ''}`}>
+            {l.kind === 'check' ? <span className="sv-box" aria-hidden>{l.done && <Check />}</span> : <span className="sv-mark" aria-hidden>{l.kind === 'ol' ? `${nums[i]}.` : '•'}</span>}
+            <span>{l.text}</span>{l.kind === 'check' && <span className="sr-only">{l.done ? ' (done)' : ' (not done)'}</span>}
+          </div>)}
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { previewText } from '../lib/blocks';
 import { createPortal } from 'react-dom';
 import { Pin, Lock, MessageSquarePlus, Smile, Star, Trash2, CheckCircle2, Circle } from 'lucide-react';
 import { useLongPress } from '../lib/longPress';
@@ -41,6 +42,7 @@ export const EntryCard = memo(function EntryCard({ n, onOpen, threadDown, thread
   };
   const title = n.title.trim() || (n.kind !== 'journal' ? noteTitle(n) : '');
   let body = n.title.trim() || n.kind === 'journal' ? n.body : n.body.split('\n').slice(1).join('\n');
+  if (n.kind === 'note') body = previewText(body);
   if (query) { // search: start the clamped text near the first hit so it is visible
     const first = highlightRanges(body, query)[0];
     if (first && first[0] > 90) { const cut = body.lastIndexOf(' ', first[0] - 40); body = '…' + body.slice(cut > 0 ? cut + 1 : first[0] - 40); }

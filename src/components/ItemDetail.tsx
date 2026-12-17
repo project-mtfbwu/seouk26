@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NoteBody } from './NoteBody';
 import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X, Link2 } from 'lucide-react';
 import { addMedia, destroy, getNote, mergeMachine, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
@@ -61,6 +62,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
   }, [note]);
   useEffect(() => () => { clearTimeout(timer.current); if (pending.current) save(mergeMachine(latest.current, getNote(latest.current.id))); }, []);
 
+  const bodyFocus = useRef<(() => void) | null>(null);
   function update(patch: Partial<Note>, now = false) {
     const next = { ...latest.current, ...patch };
     latest.current = next; setDraft(next);
@@ -134,7 +136,8 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
         {draft.archived && !draft.trashed && <div className="notice">Archived · hidden from your lists. <button className="link-btn" onClick={archive}>Unarchive</button></div>}
         <input className="d-title" value={draft.title} aria-label="Title"
           placeholder={draft.kind === 'task' ? 'List name' : draft.kind === 'journal' ? 'Title (optional)' : 'Title'}
-          onChange={(e) => update({ title: e.target.value })} />
+          onChange={(e) => update({ title: e.target.value })}
+          onKeyDown={(e) => { if (e.key === 'Enter' && draft.kind === 'note' && !e.nativeEvent.isComposing) { e.preventDefault(); bodyFocus.current?.(); } }} />
 
         <div className="d-when">
           {folderName && <a className="date-chip folder-chip" href={`#/folder/${draft.folderId}`}><Folder /><span>{folderName}</span></a>}
@@ -181,9 +184,11 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
           </ul>
         )}
 
-        <textarea className="d-body" value={draft.body} aria-label="Body"
-          placeholder={draft.kind === 'task' ? 'Notes' : draft.kind === 'journal' ? 'How was today?' : 'Start writing'}
-          onChange={(e) => update({ body: e.target.value })} />
+        {draft.kind === 'note'
+          ? <NoteBody body={draft.body} placeholder="Start writing" focusRef={bodyFocus} onChange={(body) => update({ body })} />
+          : <textarea className="d-body" value={draft.body} aria-label="Body"
+              placeholder={draft.kind === 'task' ? 'Notes' : 'How was today?'}
+              onChange={(e) => update({ body: e.target.value })} />}
 
         <Translation n={draft} offer />
 

@@ -1,3 +1,4 @@
+import { parseLine } from './blocks';
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -20,7 +21,7 @@ export const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 
 export function noteTitle(n: { title: string; body: string; attachments: { kind: string }[]; kind: string }) {
   if (n.title.trim()) return n.title.trim();
   const line = n.body.split('\n').find((l) => l.trim());
-  if (line) return line.replace(/^#+\s*/, '').slice(0, 80);
+  if (line) return parseLine(line).text.slice(0, 80) || line.slice(0, 80);
   const a = n.attachments[0];
   if (a) return a.kind === 'audio' ? 'Voice note' : 'Video journal';
   return n.kind === 'task' ? 'Untitled tasks' : 'Untitled';
