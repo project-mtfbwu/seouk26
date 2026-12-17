@@ -103,3 +103,8 @@ Tags keep using `tags[]`; inline `#tags` in the text are derived on read, never 
 4. **Download everything (export).** Let a person download their whole journal (entries, notes,
    tasks, habits, voice notes and videos) as one file they can keep: decrypted on the device,
    e.g. a ZIP of Markdown + media, plus an encrypted backup option. Logged 17 Dec 2026.
+
+
+## Track: fast input for notes and tasks (planned)
+
+First line becomes the note title (Bear / Apple Notes), typed dates and rapid entry for tasks (Microsoft To Do), and hold-to-talk dictation with cleanup (Wispr Flow-style). Full plan: [input-track.md](input-track.md).
