@@ -26,7 +26,7 @@ export function Landing() {
           <a className="btn-primary land-btn" href="/login"><LogIn aria-hidden /> Log in</a>
           <button className="btn-ghost land-btn" onClick={() => { setOpen(true); setTimeout(() => document.getElementById('request')?.scrollIntoView({ behavior: 'smooth' }), 30); }}>Request access <ArrowRight aria-hidden /></button>
         </div>
-        <p className="land-small"><Lock aria-hidden /> Log in with your e-mail. We send you a one-time code. New here? Log in anyway: you'll be let in, or put on the list.</p>
+        <p className="land-small"><Lock aria-hidden /> Log in with your e-mail. We send you a one-time code. New here? Request access below.</p>
       </section>
 
       <section className="land-shots" aria-label="A look inside" tabIndex={0}>

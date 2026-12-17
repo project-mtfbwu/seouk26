@@ -13,6 +13,7 @@ import { admit, autoLimit, autoUsed, log, ownersOf, removeMember, standing } fro
 
 export type RequestsEnv = AccountEnv & MailEnv & {
   AUTO_APPROVE?: string;        // var: how many people are let in automatically (default 10)
+  ACCESS_OPEN?: string;         // var: "1" once the Cloudflare sign-in lets anyone get a code
   OWNER_EMAILS?: string;        // secret: comma-separated e-mails that may approve
   ACCESS_ADMIN_TOKEN?: string;  // secret: Cloudflare API token, Access apps & policies edit only
   CF_ACCOUNT_ID?: string;       // secret
@@ -31,9 +32,10 @@ requestPublic.post('/', async (c) => {
   if (!EMAIL.test(email)) return c.json({ error: 'Please enter a valid e-mail.' }, 400);
   // already in, or automatic places left: nothing to wait for, just log in with this e-mail
   const st = await standing(c.env, email);
-  if (st !== 'none') return c.json({ ok: true, open: true });
+  const anyoneCanLogIn = c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1';
+  if (st !== 'none' && anyoneCanLogIn) return c.json({ ok: true, open: true });
   const removed = await c.env.DB.prepare("SELECT 1 AS r FROM members WHERE email = ?1 AND status = 'removed'").bind(email).first();
-  if (!removed && (await autoUsed(c.env)) < autoLimit(c.env, c.req.raw)) return c.json({ ok: true, open: true });
+  if (anyoneCanLogIn && !removed && (await autoUsed(c.env)) < autoLimit(c.env, c.req.raw)) return c.json({ ok: true, open: true });
   const name = clean(b.name, 80), note = clean(b.note, 500), now = Date.now();
   const secret = c.env.ACCOUNT_SECRET ?? 'dev';
   const ip = bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(`seouk26/request-ip|${c.req.header('cf-connecting-ip') ?? 'local'}`))).slice(0, 32);
@@ -74,7 +76,7 @@ requestOwner.get('/', async (c) => {
     c.env.DB.prepare('SELECT email, status, via, by_email, at FROM members ORDER BY at DESC LIMIT 500'),
     c.env.DB.prepare('SELECT email, action, by_email, at FROM access_log ORDER BY at DESC, id DESC LIMIT 100'),
   ]);
-  return c.json({ requests: req.results, members: mem.results, log: lg.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: true });
+  return c.json({ requests: req.results, members: mem.results, log: lg.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1' });
 });
 requestOwner.post('/member/:email/remove', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).toLowerCase();

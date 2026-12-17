@@ -42,7 +42,13 @@ export function RequestsGroup() {
     try {
       await decideRequest(r.id, a);
       state = { ...s, requests: s.requests.filter((x) => x.id !== r.id) }; emit();
-      toast(a === 'dismiss' ? 'Dismissed' : `${r.email} can log in now. Let them know.`);
+      if (a === 'dismiss') toast('Dismissed');
+      else if (s.canApprove) toast(`${r.email} can log in now. Let them know.`);
+      else { // the Cloudflare sign-in list is still closed: they also need to be added there
+        try { await navigator.clipboard.writeText(r.email); } catch { /* clipboard blocked */ }
+        toast('Approved. E-mail copied: add it in Cloudflare so they get a login code.');
+        window.open('https://one.dash.cloudflare.com/?to=/:account/access/policies', '_blank', 'noopener');
+      }
       void refresh();
     } catch (e) { toast(e instanceof Error ? e.message : 'Failed'); }
     setBusy('');
@@ -75,7 +81,7 @@ export function RequestsGroup() {
           </div>
         ))}
       </div>
-      <p>{left > 0 ? `The next ${left} ${left === 1 ? 'person who logs in joins' : 'people who log in join'} automatically (${s.auto.used} of ${s.auto.limit} used). You get an e-mail each time.` : `All ${s.auto.limit} automatic places are used. New people wait here for you, and you get an e-mail.`} Everyone starts with an empty journal of their own.</p>
+      <p>{!s.canApprove ? 'Login codes only go to e-mails on your Cloudflare sign-in list, so new people use Request access and wait here. ' : ''}{left > 0 ? `The next ${left} ${left === 1 ? 'person who logs in joins' : 'people who log in join'} automatically (${s.auto.used} of ${s.auto.limit} used). You get an e-mail each time.` : `All ${s.auto.limit} automatic places are used. New people wait here for you, and you get an e-mail.`} Everyone starts with an empty journal of their own.</p>
 
     </div>
     <div className="ios-group">
