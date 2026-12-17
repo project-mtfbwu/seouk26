@@ -27,7 +27,7 @@ export function PasskeyGate() {
       <div className="welcome-card">
         <ShieldCheck className="lock-hero" aria-hidden />
         <h1>Open your journal</h1>
-        <p className="welcome-lede">Your journal is locked with your passkey. Only you can open it, not the server and not the app's owner.</p>
+        <p className="welcome-lede">Your journal is locked.</p>
         {acct?.email && <p className="muted small">Signed in as {acct.email}</p>}
         {!phraseMode ? (
           <div className="welcome-actions">
@@ -75,11 +75,11 @@ export function LockNudge() {
   useEffect(() => { void passkeysAvailable().then(setOk); }, []);
   if (!acct?.signedIn || acct.lock || !ok || hidden) return null;
   return (
-    <div className="lock-nudge" role="region" aria-label="Make your journal fully private">
+    <div className="lock-nudge" role="region" aria-label="Lock your journal">
       <ShieldAlert aria-hidden />
       <div>
-        <strong>Make it private from everyone</strong>
-        <p>Right now the server keeps your journal key so you can sign in anywhere. Lock it with a passkey (Face ID / Touch ID) and only you can open it, not even the app's owner.</p>
+        <strong>Lock your journal</strong>
+        <p>Add a passkey to keep it private.</p>
         <button className="btn-primary" disabled={a.busy} onClick={() => void a.go()}><Fingerprint aria-hidden /> {a.label}</button>
       </div>
       <button className="icon-btn" aria-label="Not now" onClick={() => { localStorage.setItem('sk:locknudge', String(Date.now() + 7 * 864e5)); setHidden(true); }}><X /></button>
@@ -99,16 +99,14 @@ export function LockGroup({ Group, Row }: {
   if (!acct?.signedIn) return null;
   const n = acct.lock?.keys.length ?? 0;
   return acct.lock ? (
-    <Group title="Privacy" foot="Your journal key is wrapped by your passkey. The server only holds a locked copy it can't open, so nobody else, including the app's owner, can read your journal. On a new device, sign in and unlock with the same passkey (it syncs through iCloud Keychain or Google Password Manager), or use your recovery phrase. If you lose every passkey AND the phrase, the journal can't be recovered.">
-      <Row icon={<ShieldCheck />} tone="green" label="Locked with passkey" detail={`${n} passkey${n === 1 ? '' : 's'} · only you can open it`} />
-      <Row icon={<KeyRound />} tone="gray" label={a.confirm ? a.label : 'Add another passkey'} detail="For a device that doesn't share your passkeys" onClick={() => void a.go()} chevron />
+    <Group title="Privacy" foot="Keep your recovery phrase safe too.">
+      <Row icon={<ShieldCheck />} tone="green" label="Locked with passkey" detail={`${n} passkey${n === 1 ? '' : 's'}`} />
+      <Row icon={<KeyRound />} tone="gray" label={a.confirm ? a.label : 'Add another passkey'} onClick={() => void a.go()} chevron />
     </Group>
   ) : (
-    <Group title="Privacy" foot={ok
-      ? 'Your entries are encrypted on this device, but the server keeps your journal key so you can sign in anywhere. That means the app\'s owner could open it. Lock it with a passkey to make it private from everyone.'
-      : "Your entries are encrypted on this device, but the server keeps your journal key, so the app's owner could open it. This browser can't lock it with a passkey; try Safari on iOS 18+ or a recent Chrome."}>
-      <Row icon={<ShieldAlert />} tone="orange" label="Key kept by the server" detail="The app's owner could open this journal" />
-      {ok && <Row icon={<Fingerprint />} tone="green" label={a.label} detail="Face ID / Touch ID · nobody else can open it" onClick={() => void a.go()} chevron />}
+    <Group title="Privacy" foot={ok ? 'Add a passkey to keep your journal private.' : "This browser can't add a passkey. Try Safari or Chrome."}>
+      <Row icon={<ShieldAlert />} tone="orange" label="Not locked yet" />
+      {ok && <Row icon={<Fingerprint />} tone="green" label={a.label} detail="Face ID / Touch ID" onClick={() => void a.go()} chevron />}
     </Group>
   );
 }

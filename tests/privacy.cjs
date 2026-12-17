@@ -98,7 +98,7 @@ async function call(k, method, path, body, raw) {
 
   // ---------- 3. the developer locks her journal with a passkey ----------
   const dev = PEOPLE[1], owner = PEOPLE[0];
-  const nudge = dev.page.getByRole('region', { name: 'Make your journal fully private' });
+  const nudge = dev.page.getByRole('region', { name: 'Lock your journal' });
   await nudge.waitFor();
   await uxCheck(dev.page, 'lock nudge (light)', { scope: '.lock-nudge' });
   await dev.page.screenshot({ path: 'test-results/privacy-nudge.png' });
@@ -164,7 +164,7 @@ async function call(k, method, path, body, raw) {
   ok("Owner: their sign-in returns only their own key; the developer's journal never appears");
 
   await owner.page.goto(URL + '#/settings');
-  await owner.page.getByText('Key kept by the server').waitFor();
+  await owner.page.getByText('Not locked yet').waitFor();
   await uxCheck(owner.page, 'settings privacy (not locked)', { scope: '.ios' });
   for (const p of [...PEOPLE]) if (p.errors.length) fail(`${p.who} page errors: ${p.errors.join(' | ')}`);
   ok('Settings says plainly which journals are locked and which the server can still open; no page errors');
