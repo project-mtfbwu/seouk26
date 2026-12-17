@@ -9,7 +9,7 @@ import { SiteHeader } from './SiteHeader';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
-  BadgeCheck, Bookmark, Briefcase, Check, Code, Palette, Sun, Target, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
+  BadgeCheck, Bookmark, Briefcase, Check, Code, Heart, Palette, Sun, Target, Eye, EyeOff, Hammer, Server, TriangleAlert, Cloud, Copy, Download, EllipsisVertical, KeyRound, Lock, LogIn, Mail, MonitorDown,
   Mic, Pause, Play, Share, Sparkles, Type, Video, ShieldCheck, Smartphone, SquarePlus, UserPlus, X,
 } from 'lucide-react';
 
@@ -238,6 +238,21 @@ function Encryption101() {
         <li><b>Opened only on your phones</b><p>Your phones unscramble with your key. Nobody else has it.</p></li>
       </ol>
 
+      <h3 className="gd-h3">Your key, in 15 seconds</h3>
+      <p>Your 12 words make one master key. From it come separate keys for entries, for voice and video, and for proving it’s you.</p>
+      <Clip square name="key" label="Explainer: 12 random words make one master key, which makes a separate key for entries, for voice and video, and for proving it's you. Same words, same keys on any phone." />
+
+      <h3 className="gd-h3">The seal</h3>
+      <p>If anyone changes even one letter on the server, your phone notices and refuses it.</p>
+      <Clip square name="seal" label="Explainer: every scrambled entry carries a seal. Someone changes one letter on the server, the seal breaks, and your phone refuses it." />
+
+      <h3 className="gd-h3">What the server really stores</h3>
+      <p>This is a real entry, written in seouk26 and then read straight from the database.</p>
+      <figure className="gd-shot">
+        <img src="/guide/server-view.webp" width="540" loading="lazy" alt="Top: the entry as you see it, 'Coffee with Sam. Felt good today.' Bottom: the same entry as the server stores it, a long string of random letters and numbers. Searching the server for the sentence finds nothing." />
+        <figcaption>Top: what you see. Bottom: the same entry on the server.</figcaption>
+      </figure>
+
       <h3 className="gd-h3">Try it yourself</h3>
       <TryIt />
 
@@ -270,7 +285,7 @@ function Encryption101() {
 
 type How = 'voice' | 'text' | 'video';
 type Moment = { when: string; how: How; say: string };
-type Case = { id: string; icon: React.ReactNode; who: string; pain: string; secret: string; day: Moment[]; ask: string; clip?: string; clipLabel?: string };
+type Case = { id: string; icon: React.ReactNode; who: string; pain: string; want: string; helps: string[]; secret: string; day: Moment[]; ask: string; clip?: string; clipLabel?: string };
 const HOW: Record<How, { icon: React.ReactNode; label: string }> = {
   voice: { icon: <Mic aria-hidden />, label: 'Voice note' },
   text: { icon: <Type aria-hidden />, label: 'Typed' },
@@ -279,6 +294,8 @@ const HOW: Record<How, { icon: React.ReactNode; label: string }> = {
 const CASES: Case[] = [
   { id: 'founder', icon: <Briefcase />, who: 'The founder',
     pain: 'So much happens that last week is a blur. And there’s nobody you can be fully honest with.',
+    want: 'Walk into Monday knowing exactly what you did, and feel in control.',
+    helps: ['Your week, written for you: Ask turns a week of voice notes into a summary for stand-ups and investor updates.', 'A place to vent that stays private, so you show up calm for your team.', 'Patterns you’d miss: which days drain you, and what actually moved things forward.'],
     secret: 'Your doubts and plans aren’t for your team or investors.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Office today. Two or three meetings, then a catch-up with my developer. If it’s calm, Avengers tonight.' },
@@ -287,6 +304,8 @@ const CASES: Case[] = [
     ], ask: 'What did I do this week?', clip: 'voice', clipLabel: 'Recording a quick voice note' },
   { id: 'maker', icon: <Code />, who: 'The developer building an app',
     pain: 'You ship every day, then can’t say what changed or why you decided it.',
+    want: 'Remember why you built it the way you did.',
+    helps: ['A build log without writing docs: quick videos and notes, already in date order.', 'Find any decision later: search, or ask “why did I change the login?”', 'Proof of progress on slow weeks, and a streak card to share if you build in public.'],
     secret: 'Half-built ideas and dead ends stay yours.',
     day: [
       { when: 'Morning', how: 'text', say: 'Today: fix the login bug, then the share card.' },
@@ -295,6 +314,8 @@ const CASES: Case[] = [
     ], ask: 'What did I ship this month?', clip: 'video', clipLabel: 'Recording a short video log' },
   { id: 'artist', icon: <Palette />, who: 'The artist',
     pain: 'Ideas show up on a walk or in a queue, and they’re gone by the time you sit down.',
+    want: 'Never lose an idea, and see your work grow.',
+    helps: ['Catch an idea in seconds, wherever you are: say it or film it.', 'Look back over a month of sketches and notes and see how your style changed.', 'Share a good day when you’re ready. Everything else stays yours.'],
     secret: 'Unfinished work and doubts aren’t for an audience.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Want to paint the market at sunrise. The orange on the stalls.' },
@@ -303,6 +324,8 @@ const CASES: Case[] = [
     ], ask: 'What ideas did I have this week?', clip: 'share', clipLabel: 'Making a share card' },
   { id: 'prep', icon: <Target />, who: 'Preparing for something',
     pain: 'An interview, an exam, a talk. Big goals feel huge; you start strong, then drop off.',
+    want: 'Show up every day, even a little, and walk in ready.',
+    helps: ['Small daily steps instead of one giant goal: tick and move on.', 'Hear your progress: play this week’s practice next to last month’s.', 'An honest streak: see the days you skipped and get back on track.'],
     secret: 'Practice is messy. Nobody needs to see the bad takes.',
     day: [
       { when: 'Morning', how: 'text', say: '15 minutes of speaking practice before work. Ticked.' },
@@ -311,6 +334,8 @@ const CASES: Case[] = [
     ], ask: 'How regular was I this week?', clip: 'habits', clipLabel: 'Ticking off habit steps' },
   { id: 'life', icon: <Sun />, who: 'Just living your life',
     pain: 'Instagram and YouTube are public and a lot of work. Journal apps want long writing you never finish.',
+    want: 'Remember your life, not just the highlights you post.',
+    helps: ['A memory of ordinary days you would otherwise forget.', 'Notice your moods, and what makes the good days good.', 'Calmer nights: say it out loud, close the app, sleep.'],
     secret: 'No likes, no followers, no posting. Just you.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Slept badly. Coffee, then a slow start.' },
@@ -348,6 +373,11 @@ function WhoFor() {
           <div className="gd-case-head">
             <span className="gd-node-ico" aria-hidden>{c.icon}</span>
             <div><h2 id={`c-${c.id}`}>{c.who}</h2><p>{c.pain}</p></div>
+          </div>
+          <div className="gd-helps">
+            <p className="gd-want"><Heart aria-hidden /> <span><b>What you want:</b> {c.want}</span></p>
+            <h3>How seouk26 helps</h3>
+            <ul>{c.helps.map((h) => <li key={h}><Check aria-hidden /><span>{h}</span></li>)}</ul>
           </div>
           <div className="gd-case-body">
             <div>

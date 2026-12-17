@@ -1837,3 +1837,15 @@ a.btn-primary { color: var(--fg-on-accent); }
 @media (min-width: 820px) { .site-nav .nav-long { display: inline; } .site-nav .nav-short { display: none; } }
 .gd-case-head { align-items: flex-start; }
 .gd-case-head .gd-node-ico { flex: none; }
+.gd-helps { margin: 4px 0 16px; padding: 14px; border-radius: 14px; background: var(--bg-app); border: 1px solid var(--border-hairline); }
+.gd-want { display: flex; gap: 8px; align-items: flex-start; color: var(--fg-default) !important; margin: 0 0 12px !important; line-height: 1.5; }
+.gd-want svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--fg-error); }
+.gd-helps ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.gd-helps li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; font-size: var(--size-sm); }
+.gd-helps li svg { width: 18px; height: 18px; flex: none; margin-top: 2px; padding: 2px; border-radius: 50%; background: var(--accent); color: var(--fg-on-accent); }
+
+.gd-shot { margin: 12px 0 20px; }
+.gd-shot img { display: block; width: 100%; max-width: 540px; height: auto; border: 1px solid var(--border-hairline); border-radius: 14px; background: #fff; }
+.gd-shot figcaption { font-size: 13px; color: var(--fg-muted); margin-top: 6px; }
+/* square explainers: captions sit at the bottom, so the pause button goes top-right */
+.gd-square .gd-pp { top: 8px; bottom: auto; }

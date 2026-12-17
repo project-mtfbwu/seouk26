@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Explainer: 12 words → one master key → a key for each job. Recorded by tests/guide-clips.cjs. -->
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.words { position: absolute; left: 40px; right: 40px; top: 80px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; transition: transform .8s cubic-bezier(.5,0,.2,1), opacity .6s; }
+.w { padding: 10px 8px; border-radius: 10px; border: 1px solid #ddd; background: #f3f3f3; font-size: 15px; display: flex; gap: 6px; opacity: 0; transform: translateY(10px); transition: opacity .25s, transform .25s; }
+.w i { color: #8a8a8a; font-style: normal; font-size: 12px; }
+.w.on { opacity: 1; transform: none; }
+.words.squash { transform: scale(.25) translateY(40px); opacity: 0; }
+.master { position: absolute; left: 50%; top: 150px; width: 96px; height: 96px; margin-left: -48px; border-radius: 50%; background: #0078d4; color: #fff; display: grid; place-items: center; font-size: 44px; transform: scale(.3); }
+.master.on { transform: none; }
+.master.up { top: 80px; }
+.kids { position: absolute; left: 30px; right: 30px; top: 250px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.kid { display: grid; justify-items: center; gap: 8px; text-align: center; font-size: 14px; font-weight: 700; opacity: 0; transform: translateY(-40px); transition: opacity .4s, transform .6s cubic-bezier(.3,1.4,.5,1); }
+.kid b { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; color: #fff; }
+.kid.on { opacity: 1; transform: none; }
+.lines { position: absolute; left: 0; top: 0; width: 540px; height: 540px; pointer-events: none; }
+.lines path { stroke: #0078d4; stroke-width: 2; fill: none; stroke-dasharray: 220; stroke-dashoffset: 220; transition: stroke-dashoffset .7s; }
+.lines.on path { stroke-dashoffset: 0; }
+</style></head>
+<body><div class="stage">
+  <div class="step" id="step">YOUR KEY</div>
+  <div class="brand"><img src="../../public/icons/icon-192.png" alt="">seouk26</div>
+  <div class="words" id="words"></div>
+  <div class="master fade" id="master">🔑</div>
+  <svg class="lines" id="lines"><path d="M270 176 C 270 220, 110 220, 110 258"/><path d="M270 176 L 270 258"/><path d="M270 176 C 270 220, 430 220, 430 258"/></svg>
+  <div class="kids">
+    <div class="kid" id="k1"><b style="background:#16825d">📝</b>Entries</div>
+    <div class="kid" id="k2"><b style="background:#b4009e">🎙️</b>Voice &amp; video</div>
+    <div class="kid" id="k3"><b style="background:#ca5010">✍️</b>Proof it's you</div>
+  </div>
+  <div class="cap" id="cap"></div>
+</div>
+<script>
+const W = ['river', 'candle', 'orbit', 'maple', 'tiger', 'velvet', 'harbor', 'pixel', 'meadow', 'lantern', 'cobalt', 'echo'];
+const $ = (id) => document.getElementById(id);
+const cap = (t) => { const c = $('cap'); c.classList.remove('on'); setTimeout(() => { c.textContent = t; c.classList.add('on'); }, 120); };
+W.forEach((w, i) => { const d = document.createElement('div'); d.className = 'w'; d.innerHTML = `<i>${i + 1}</i>${w}`; $('words').appendChild(d); });
+const at = (t, f) => setTimeout(f, t * 1000);
+at(0, () => { $('step').textContent = '1 · 12 RANDOM WORDS'; cap('Your phone picks 12 random words.'); [...document.querySelectorAll('.w')].forEach((d, i) => setTimeout(() => d.classList.add('on'), 150 + i * 170)); });
+at(3.6, () => { $('step').textContent = '2 · ONE MASTER KEY'; cap('They make one master key.'); $('words').classList.add('squash'); });
+at(4.2, () => { $('master').classList.add('on'); });
+at(6.6, () => { $('step').textContent = '3 · A KEY FOR EACH JOB'; cap('Which makes a separate key for each job.'); $('master').classList.add('up'); });
+at(7.3, () => { $('lines').classList.add('on'); });
+at(7.8, () => $('k1').classList.add('on')); at(8.2, () => $('k2').classList.add('on')); at(8.6, () => $('k3').classList.add('on'));
+at(10.4, () => { $('step').textContent = '4 · YOUR SPARE KEY'; cap('Same words, same keys, on any phone. Write them down.'); });
+at(13.4, () => { window.__done = true; });
+</script></body></html>

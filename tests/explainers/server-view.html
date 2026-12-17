@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Still: an entry as you see it, next to the real database row the server keeps for it. Filled in by tests/guide-clips.cjs. -->
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+html, body { height: 620px; }
+.wrap { padding: 22px; display: grid; gap: 14px; }
+h2 { margin: 0; font-size: 15px; letter-spacing: .06em; color: #6e6e6e; display: flex; gap: 8px; align-items: center; }
+.you { border: 1px solid #ddd; border-radius: 16px; padding: 10px; background: #fff; }
+.you img { width: 100%; display: block; border-radius: 10px; }
+.arrow { text-align: center; font-size: 13px; color: #6e6e6e; }
+.srv { border-radius: 16px; background: #1e1e1e; color: #d4d4d4; padding: 14px; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+.srv .k { color: #9cdcfe; }
+.note { font-size: 13px; color: #1e1e1e; line-height: 1.5; }
+.note b { color: #d13438; }
+</style></head>
+<body><div class="wrap">
+  <h2>📱 WHAT YOU SEE</h2>
+  <div class="you"><img id="card" alt=""></div>
+  <div class="arrow">↓ scrambled on your phone, then sent ↓</div>
+  <h2>☁️ WHAT THE SERVER STORES (REAL ROW)</h2>
+  <div class="srv" id="row"></div>
+  <div class="note">Searching the server for “<span id="plain"></span>” finds <b>nothing</b>.</div>
+</div></body></html>

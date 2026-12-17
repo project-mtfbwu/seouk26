@@ -124,6 +124,43 @@ const tap = async (p, loc) => { await loc.scrollIntoViewIfNeeded(); const b = aw
     await p.evaluate(() => { for (const el of document.querySelectorAll('*')) if (el.scrollTop) el.scrollTop = 0; });
   });
 
+  for (const name of ['key', 'seal']) if (want(name)) await clip(b, name, async (p, mark) => {
+    await p.goto('file://' + path.resolve(`tests/explainers/${name}.html`)); await p.waitForLoadState('load'); await mark();
+    await p.waitForFunction(() => window.__done, null, { timeout: 30000 });
+  }, { page: true, w: 540, h: 540 });
+
+  // A still: the entry as you see it next to the real database row for it (local server).
+  if (want('server-view')) {
+    const c = await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await c.addCookies([{ name: 'dev_access_email', value: encodeURIComponent(`demo-${Date.now()}@example.test`), url: URL }]);
+    const p = await c.newPage(); await p.goto(URL);
+    await p.getByLabel('New entry').waitFor({ timeout: 20000 });
+    const text = 'Coffee with Sam. Felt good today.';
+    await p.getByLabel('New entry').fill(text); await p.keyboard.press('Enter');
+    await p.getByText(text).first().waitFor();
+    const phrase = await p.evaluate(() => localStorage.getItem('sk:phrase'));
+    const ed = await import('@noble/ed25519'); const { mnemonicToSeed } = await import('@scure/bip39');
+    const { hkdf } = await import('@noble/hashes/hkdf.js'); const { sha256 } = await import('@noble/hashes/sha2.js');
+    const pub = Buffer.from(await ed.getPublicKeyAsync(hkdf(sha256, await mnemonicToSeed(phrase), Buffer.from('seouk26/v1'), Buffer.from('sign'), 32))).toString('hex');
+    const q = () => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'seouk26', '--local', '-c', 'wrangler.noai.jsonc', '--json', '--command',
+      `SELECT id, ciphertext, nonce, updated_at FROM notes WHERE user_pubkey = '${pub}' ORDER BY server_seq DESC LIMIT 1`],
+      { env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'ignore'] }).toString())[0].results[0];
+    let row; for (let t = 0; t < 40 && !(row = q()); t++) await p.waitForTimeout(500);
+    if (!row) throw new Error('entry never reached the server');
+    const card = await p.locator('.post', { hasText: text }).first().screenshot({ type: 'png' });
+    const cut = (x, n) => x.length > n ? x.slice(0, n) + '…' : x;
+    const json = JSON.stringify({ id: row.id, ciphertext: cut(row.ciphertext, 180), nonce: row.nonce, updated_at: row.updated_at }, null, 2);
+    const v = await b.newContext({ viewport: { width: 540, height: 620 }, deviceScaleFactor: 2 }); const vp = await v.newPage();
+    await vp.goto('file://' + path.resolve('tests/explainers/server-view.html'));
+    await vp.evaluate(([img, json, text]) => { document.getElementById('card').src = img; document.getElementById('row').textContent = json; document.getElementById('plain').textContent = text; },
+      ['data:image/png;base64,' + card.toString('base64'), json, text]);
+    await vp.waitForTimeout(400);
+    const png = path.join(TMP, 'server-view.png'); await vp.screenshot({ path: png });
+    execFileSync('python3', ['-c', `from PIL import Image; Image.open('${png}').convert('RGB').save('${OUT}/server-view.webp', 'WEBP', quality=82, method=6)`]);
+    console.log('✓ server-view still', Math.round(fs.statSync(`${OUT}/server-view.webp`).size / 1024) + ' KB');
+    await c.close(); await v.close();
+  }
+
   if (want('encryption')) await clip(b, 'encryption', async (p, mark) => {
     await p.goto('file://' + path.resolve('tests/explainers/encryption.html')); await p.waitForLoadState('load'); await mark();
     await p.waitForFunction(() => window.__done, null, { timeout: 30000 });

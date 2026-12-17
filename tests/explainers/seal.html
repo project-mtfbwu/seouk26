@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Explainer: every scrambled box has a seal; change one letter and the phone refuses it. Recorded by tests/guide-clips.cjs. -->
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.server { position: absolute; left: 40px; top: 80px; width: 460px; height: 200px; border-radius: 22px; border: 2px dashed #bbb; }
+.server .lbl { position: absolute; left: 16px; top: 12px; font-size: 13px; color: #6e6e6e; }
+.box { position: absolute; left: 70px; top: 130px; width: 400px; padding: 14px 16px; border-radius: 14px; background: #1e1e1e; color: #fff; font-size: 17px; letter-spacing: .02em; word-break: break-all; transition: left 1s cubic-bezier(.5,0,.2,1), top 1s cubic-bezier(.5,0,.2,1), width 1s, font-size 1s; }
+.box .bad { background: #d13438; border-radius: 3px; padding: 0 2px; }
+.seal { position: absolute; right: -14px; top: -16px; padding: 4px 10px; border-radius: 999px; background: #16825d; color: #fff; font-size: 13px; font-weight: 700; transition: background .3s; }
+.seal.broken { background: #d13438; }
+.tool { position: absolute; left: 260px; top: 190px; font-size: 46px; opacity: 0; transform: rotate(-30deg); transition: opacity .3s, transform .3s; }
+.tool.on { opacity: 1; animation: tap .5s 2; }
+@keyframes tap { 50% { transform: rotate(10deg) translateY(-6px); } }
+.phone { position: absolute; left: 195px; top: 300px; width: 150px; height: 120px; border: 6px solid #111; border-bottom: 0; border-radius: 26px 26px 0 0; background: #f3f3f3; display: grid; place-items: center; text-align: center; font-size: 14px; font-weight: 700; padding: 10px; }
+.phone.no { color: #d13438; }
+.phone.yes { color: #16825d; }
+</style></head>
+<body><div class="stage">
+  <div class="step" id="step">THE SEAL</div>
+  <div class="brand"><img src="../../public/icons/icon-192.png" alt="">seouk26</div>
+  <div class="server"><span class="lbl">server</span></div>
+  <div class="box" id="box"><span id="ct"></span><span class="seal" id="seal">sealed ✓</span></div>
+  <div class="tool" id="tool">🔨</div>
+  <div class="phone fade" id="phone"></div>
+  <div class="cap" id="cap"></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const cap = (t) => { const c = $('cap'); c.classList.remove('on'); setTimeout(() => { c.textContent = t; c.classList.add('on'); }, 120); };
+const CT = 'q7Lk2xN9vT0pW4mZ8sR1cY6bH3dJ5fG';
+const at = (t, f) => setTimeout(f, t * 1000);
+$('ct').textContent = CT;
+at(0, () => { $('step').textContent = '1 · EVERY BOX HAS A SEAL'; cap('Every scrambled entry carries a seal.'); });
+at(3.0, () => { $('step').textContent = '2 · SOMEONE CHANGES IT'; cap('Someone changes one letter on the server…'); $('tool').classList.add('on'); });
+at(3.9, () => { $('ct').innerHTML = CT.slice(0, 12) + '<span class="bad">X</span>' + CT.slice(13); $('seal').textContent = 'seal broken'; $('seal').classList.add('broken'); });
+at(5.6, () => { $('tool').classList.remove('on'); $('box').style.left = '150px'; $('box').style.top = '200px'; $('box').style.width = '240px'; $('box').style.fontSize = '12px'; });
+at(6.6, () => { $('step').textContent = '3 · YOUR PHONE CHECKS'; cap('…and your phone refuses to open it.'); $('box').style.opacity = 0; $('phone').classList.add('on', 'no'); $('phone').textContent = '✕ Refused: changed'; });
+at(9.4, () => { $('step').textContent = '4 · NO SILENT EDITS'; cap('Nobody can quietly change your words.'); });
+at(12.0, () => { window.__done = true; });
+</script></body></html>
