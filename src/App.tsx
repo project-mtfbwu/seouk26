@@ -4,7 +4,8 @@ import { newPhrase } from './crypto/keys';
 import { BootError, Welcome } from './components/Welcome';
 import { useTheme } from './lib/theme';
 import { Shell } from './components/Shell';
-import { resolveConflict, syncAccount, useAccountConflict } from './lib/account';
+import { resolveConflict, syncAccount, useAccountConflict, usePasskeyGate } from './lib/account';
+import { PasskeyGate } from './components/PrivacyLock';
 
 /** Text shared into the installed PWA (Web Share Target) arrives as ?text=… and pre-fills the composer. */
 function takeShared() {
@@ -22,10 +23,12 @@ export function App() {
   useTheme();
   const [acctDone, setAcctDone] = useState(false);
   const conflict = useAccountConflict();
+  const gate = usePasskeyGate();
   useEffect(() => { void resume().then(() => syncAccount()).catch(() => undefined).finally(() => setAcctDone(true)); }, []);
   // feature test suites only (this browser profile opted in): skip the first-run screen
   useEffect(() => { if (ready && !unlocked && !bootError && localStorage.getItem('sk:test') === '1') void unlock(newPhrase(12), true); }, [ready, unlocked, bootError]);
   if (!ready || !acctDone) return <div className="boot" aria-busy="true" />;
+  if (gate) return <PasskeyGate />;
   if (conflict) return (
     <main className="welcome"><div className="welcome-card">
       <h1>Which journal?</h1>

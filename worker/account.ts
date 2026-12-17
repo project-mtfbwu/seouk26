@@ -2,7 +2,10 @@
  * Sign-in through Cloudflare Access: the same login as the owner's other Access apps (one
  * global session). Access puts a signed JWT on every request; we verify it, then keep the
  * person's recovery phrase sealed under a server secret so every signed-in device opens the
- * same journal. This is custodial: whoever holds ACCOUNT_SECRET and the database can open it.
+ * same journal. That copy is custodial (whoever holds ACCOUNT_SECRET and the database can open
+ * it) until the person locks the journal with a passkey: then the server keeps only the phrase
+ * wrapped by a key their passkey derives (WebAuthn PRF), drops its own copy, and refuses to
+ * take a readable one again.
  */
 import { Hono } from 'hono';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
@@ -58,6 +61,18 @@ function keys(env: AccountEnv) {
 }
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const PHRASE = /^([a-z]+ ){11}[a-z]+$|^([a-z]+ ){23}[a-z]+$/;
+const B64U = /^[A-Za-z0-9_-]+$/;
+/** A passkey lock: the journal's public key and the phrase wrapped once per passkey. */
+export function validLock(x: unknown): x is { pub: string; keys: { id: string; salt: string; nonce: string; ct: string }[] } {
+  if (!x || typeof x !== 'object') return false;
+  const l = x as { pub?: unknown; keys?: unknown };
+  if (typeof l.pub !== 'string' || !/^[0-9a-f]{64}$/.test(l.pub) || !Array.isArray(l.keys) || l.keys.length < 1 || l.keys.length > 10) return false;
+  return l.keys.every((k: Record<string, unknown>) => k && typeof k === 'object'
+    && typeof k.id === 'string' && B64U.test(k.id) && k.id.length <= 1400
+    && typeof k.salt === 'string' && B64U.test(k.salt) && k.salt.length === 43
+    && typeof k.nonce === 'string' && B64U.test(k.nonce) && k.nonce.length === 32
+    && typeof k.ct === 'string' && B64U.test(k.ct) && k.ct.length <= 400);
+}
 
 export const accountRoutes = new Hono<{ Bindings: AccountEnv }>();
 accountRoutes.use('*', async (c, next) => { await next(); c.header('cache-control', 'no-store'); });
@@ -66,9 +81,10 @@ accountRoutes.get('/', async (c) => {
   const email = await accessEmail(c.req.raw, c.env);
   if (!email) return c.json({ signedIn: false });
   const k = keys(c.env);
-  const row = await c.env.DB.prepare('SELECT sealed FROM accounts WHERE id = ?').bind(k.id(email)).first<{ sealed: string }>();
+  const row = await c.env.DB.prepare('SELECT sealed, passkeys FROM accounts WHERE id = ?').bind(k.id(email)).first<{ sealed: string; passkeys: string | null }>();
   let phrase: string | null = null;
-  if (row) {
+  if (row?.passkeys) return c.json({ signedIn: true, email, phrase: null, lock: JSON.parse(row.passkeys) });
+  if (row?.sealed) {
     const raw = b64u(row.sealed.replace(/=+$/, ''));
     phrase = new TextDecoder().decode(xchacha20poly1305(k.seal, raw.slice(0, 24), utf8ToBytes(email)).decrypt(raw.slice(24)));
   }
@@ -79,7 +95,17 @@ accountRoutes.put('/', async (c) => {
   if (c.req.header('x-seouk26') !== '1') return c.json({ error: 'bad request' }, 400); // not a plain cross-site form post
   const email = await accessEmail(c.req.raw, c.env);
   if (!email) return c.json({ error: 'not signed in' }, 401);
-  const body = (await c.req.json().catch(() => ({}))) as { phrase?: string; replace?: boolean };
+  const body = (await c.req.json().catch(() => ({}))) as { phrase?: string; replace?: boolean; lock?: unknown };
+  const k0 = keys(c.env), id0 = k0.id(email), t0 = Date.now();
+  if (body.lock !== undefined) {
+    // Lock (or re-lock) with passkeys: keep only the wrapped phrase and forget the readable copy.
+    if (!validLock(body.lock)) return c.json({ error: 'bad lock' }, 400);
+    const json = JSON.stringify({ pub: body.lock.pub, keys: body.lock.keys.map(({ id, salt, nonce, ct }) => ({ id, salt, nonce, ct })) });
+    await c.env.DB.prepare("INSERT INTO accounts (id, sealed, passkeys, created_at, updated_at) VALUES (?1, '', ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET sealed = '', passkeys = ?2, updated_at = ?3").bind(id0, json, t0).run();
+    return c.json({ ok: true });
+  }
+  const locked = await c.env.DB.prepare('SELECT passkeys FROM accounts WHERE id = ?').bind(id0).first<{ passkeys: string | null }>();
+  if (locked?.passkeys) return c.json({ error: 'locked' }, 423); // never take a readable copy back
   const phrase = (body.phrase ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!PHRASE.test(phrase)) return c.json({ error: 'bad phrase' }, 400);
   const k = keys(c.env), id = k.id(email), now = Date.now();

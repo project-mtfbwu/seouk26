@@ -395,7 +395,7 @@ button.ios-row:active { background: var(--bg-pressed); }
 .s-ico { grid-row: span 2; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
 .s-ico.j { background: var(--kind-journal); } .s-ico.v { background: var(--voice-unplayed); } .s-ico.c { background: var(--record); } .s-ico.n { background: var(--kind-note); } .s-ico.t { background: var(--kind-task); }
 .toasts { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-.toast { display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-radius: 6px; background: var(--accent); color: var(--fg-on-accent); font-weight: 500; box-shadow: var(--shadow-pop); animation: toast-in .25s var(--motion-spring); pointer-events: auto; white-space: nowrap; }
+.toast { display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-radius: 6px; background: var(--accent); color: var(--fg-on-accent); font-weight: 500; box-shadow: var(--shadow-pop); animation: toast-in .25s var(--motion-spring); pointer-events: auto; max-width: calc(100vw - 32px); width: max-content; line-height: 1.35; }
 .toast button { font-weight: 800; text-decoration: underline; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px); } }
 .fab, .tabbar { display: none; }
@@ -1521,3 +1521,15 @@ html.embed, html.embed body { background: transparent; }
 .sh-controls { min-width: 0; }
 .sh-looks { max-width: 100%; min-width: 0; }
 .sh-looks, .sh-look-add { position: relative; } /* keeps the hidden file input inside the scroller */
+
+/* Passkey lock */
+.welcome-card .lock-hero { justify-self: center; width: 64px; height: 64px; color: var(--accent); }
+.btn-link { background: none; border: 0; color: var(--fg-muted); font: inherit; font-size: var(--size-sm); text-decoration: underline; padding: 12px; min-height: 44px; cursor: pointer; justify-self: center; }
+.welcome-actions .btn-primary svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; }
+.lock-nudge { display: grid; grid-template-columns: 24px 1fr 44px; gap: 10px; align-items: start; margin: 8px 14px; padding: 14px 6px 14px 14px; border-radius: 16px; background: var(--bg-surface); }
+.lock-nudge > svg { width: 24px; height: 24px; color: var(--warning); margin-top: 2px; }
+.lock-nudge strong { display: block; margin-bottom: 4px; }
+.lock-nudge p { margin: 0 0 10px; font-size: var(--size-sm); color: var(--fg-muted); line-height: 1.45; }
+.lock-nudge .btn-primary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 999px; font: inherit; font-weight: 700; white-space: nowrap; }
+.lock-nudge .btn-primary svg { width: 18px; height: 18px; }
+.lock-nudge .icon-btn { margin-top: -8px; }

@@ -1,4 +1,5 @@
 import { logOut, useAccount } from '../lib/account';
+import { LockGroup } from './PrivacyLock';
 import { useEffect, useState } from 'react';
 import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
@@ -70,12 +71,15 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
         {acct?.signedIn && (
-          <Group title="Account" foot="Signed in with your Cloudflare login, the same one as your other apps. Your journal opens on any device where you sign in. Logging out also removes the journal from this device until you sign in again.">
+          <Group title="Account" foot={`Signed in with your Cloudflare login, the same one as your other apps. ${acct.lock ? "On a new device, sign in and unlock with your passkey." : "Your journal opens on any device where you sign in."} Logging out also removes the journal from this device until you sign in again.`}>
             <Row icon={<UserRound />} tone="blue" label="Signed in" detail={acct.email} />
             <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out? Your journal stays in your account; sign in again to open it.')) logOut(); }} chevron />
           </Group>
         )}
-        <Group title="Recovery phrase" foot="These words are the only key to your journal. There is no account or e-mail to reset it, and nobody (not even the server) can recover it for you. Write them down on paper or keep them in a password manager.">
+        <LockGroup Group={Group} Row={Row} />
+        <Group title="Recovery phrase" foot={acct?.signedIn && !acct.lock
+          ? "These words are your journal's key. While you're signed in the server keeps a copy, so you can sign in anywhere. After you lock with a passkey, the passkey and these words are the only ways in; write them down or keep them in a password manager."
+          : 'These words are the only key to your journal besides your passkey. Nobody (not even the server) can recover it for you. Write them down on paper or keep them in a password manager.'}>
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
             ? <>
