@@ -1861,3 +1861,20 @@ a.btn-primary { color: var(--fg-on-accent); }
 .req-log li + li { border-top: 1px solid var(--border-hairline); }
 .req-log span { overflow-wrap: anywhere; min-width: 0; }
 .req-log small { color: var(--fg-muted); white-space: nowrap; }
+
+/* speak instead of typing */
+.dict-btn { position: relative; display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: none; color: inherit; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dict-btn svg { width: 20px; height: 20px; }
+.dict-btn.listening { background: var(--accent); color: #fff; padding: 0 12px; grid-auto-flow: column; gap: 6px; box-shadow: 0 0 0 calc(var(--lvl, 0) * 8px) color-mix(in srgb, var(--accent) 30%, transparent); transition: box-shadow .08s linear; }
+.dict-live { font-size: var(--size-sm); font-weight: 600; }
+.dict-btn .spin { animation: dict-spin 1s linear infinite; }
+@keyframes dict-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dict-btn .spin { animation: none; } .dict-btn.listening { transition: none; } }
+.tk-spoken ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.tk-spoken li + li { border-top: 1px solid var(--border-hairline); }
+.tk-spoken-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 2px; min-height: 44px; cursor: pointer; }
+.tk-spoken-row input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--accent); flex: none; }
+.tk-spoken-row > span { display: grid; gap: 6px; justify-items: start; }
+.tk-spoken-t { font-size: var(--size-md, 16px); }
+.tk-back { min-height: 44px; min-width: 64px; padding: 0 14px; }
+.tk-tab-ico { width: 16px; height: 16px; vertical-align: -3px; margin-right: 2px; }

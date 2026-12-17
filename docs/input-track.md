@@ -1,6 +1,6 @@
 # Track: Fast input for notes and tasks
 
-Logged 17 Dec 2026. Status: planned, not built.
+Logged 17 Dec 2026. Status: **built and live, 17 Dec 2026** (all five steps).
 
 The goal is how things go **in** and how they **get organized**, not new features.
 The rule is the owner's two-step test: if it takes more than two steps, it won't be used.
@@ -66,3 +66,23 @@ Each step ends the same way as before: UX pass, tests, deploy, report.
 ## Evidence note
 
 The owner asked for peer-reviewed answers. The behaviour above comes from vendor documentation and staff replies, not peer-reviewed studies. We found no peer-reviewed study comparing "title first" with "first line is title". The case for it is the two-step rule plus counting taps.
+
+## What was built (17 Dec 2026)
+
+1. **Notes: the first line is the title.**
+   - No title box; a new note opens with the cursor ready.
+   - The first line shows large and bold.
+   - Older notes have their separate title moved to their first line once.
+2. **Tasks: fast entry and typed dates.**
+   - Enter saves and keeps the box open; the bar shows "3 added".
+   - When the box is empty, the button reads Done.
+   - Date, time and repeat words become a dashed chip; × keeps them as plain words. The reader is `src/lib/quickdate.ts`, with unit tests in `tests/quickdate.test.ts`.
+   - Short day names ("mon") only count after on, next or this, so "Call mon" stays a name.
+3. **Speak instead of typing** (`/api/ai/dictate`, `src/components/Dictate.tsx`).
+   - The mic is in the note format bar and the add-task bar. Hold and let go, or tap and tap again.
+   - Whisper turns the speech into text, then the language model cleans it: fillers removed, "next point" becomes "- ", and the language mix is kept.
+   - The first use asks to turn on AI features. Nothing is stored.
+4. **Several tasks in one go.** "Buy milk, call mom tomorrow 5pm, standup every Monday" becomes a "You said 3 tasks" list. You untick what you don't want, then Add.
+5. **Today tab in Tasks.** Overdue tasks come first, then today's, across all lists. Adding from Today starts with today's date.
+
+Tests: `tests/notes.cjs`, `tests/tasks.cjs`, `tests/dictate.cjs` (simulated mic and stubbed AI reply). The real cleanup prompts were checked against the model with Hinglish and Tanglish samples.

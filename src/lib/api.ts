@@ -60,6 +60,10 @@ export const api = {
     const res = await signed(keys, 'POST', `/api/ai/transcribe?sec=${Math.ceil(sec)}&spoken=${encodeURIComponent(spoken)}`, audio);
     return res.json() as Promise<{ text: string; lang?: string; segments: { s: number; e: number; t: string }[]; model: string }>;
   },
+  async dictate(keys: Keys, audio: Uint8Array, sec: number, spoken: string, mode: 'text' | 'tasks') {
+    const res = await signed(keys, 'POST', `/api/ai/dictate?sec=${Math.ceil(sec)}&spoken=${encodeURIComponent(spoken)}&mode=${mode}`, audio);
+    return res.json() as Promise<{ text?: string; tasks?: string[]; raw: string }>;
+  },
   async analyze(keys: Keys, text: string) {
     const res = await signed(keys, 'POST', '/api/ai/analyze', utf8ToBytes(JSON.stringify({ text })));
     return res.json() as Promise<{ lang?: string; english: string | null; mood: number | null; model: string }>;

@@ -84,6 +84,12 @@ export function fmtTime(hhmm: string) {
 }
 
 /** All open starred tasks across lists, for the Starred tab. */
+/** The Today view (Microsoft To Do's "My Day"): open tasks due today, plus overdue ones first. */
+export function dueToday(lists: Note[], today: string): { overdue: { t: TaskItem; list: Note }[]; today: { t: TaskItem; list: Note }[] } {
+  const all = lists.flatMap((l) => l.tasks.filter((t) => !t.done && !t.parentId && t.due && t.due <= today).map((t) => ({ t, list: l })))
+    .sort((a, b) => dueKey(a.t).localeCompare(dueKey(b.t)));
+  return { overdue: all.filter((x) => x.t.due! < today), today: all.filter((x) => x.t.due === today) };
+}
 export function starred(lists: Note[]): { t: TaskItem; list: Note }[] {
   return lists.flatMap((l) => l.tasks.filter((t) => t.starred && !t.done).map((t) => ({ t, list: l })))
     .sort((a, b) => dueKey(a.t).localeCompare(dueKey(b.t)));

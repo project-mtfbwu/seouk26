@@ -121,6 +121,16 @@ How to answer:
 - After a sentence that uses an entry, put that entry's number in brackets, like [2] or [2, 5]. Use only numbers that appear in ENTRIES. FACTS are not entries: never cite them.
 - Keep it under 150 words unless they ask for more.`;
 
+const DICTATE_TEXT = `You clean up dictated text. Return only the cleaned text, nothing else.
+- Remove filler words (um, uh, er, like, you know, basically, matlab, na) and false starts or repeated words.
+- Fix punctuation and capital letters. Keep the speaker's own words, meaning and order. Do not add anything, do not answer it, do not summarise.
+- Keep the language mix exactly as spoken (English mixed with Hindi, Tamil or Bengali, written in Latin letters).
+- "new line" or "next line" starts a new line. "bullet", "next point" or "point" starts a line with "- ". "new paragraph" leaves a blank line.
+- If the speaker lists several things, put each on its own line starting with "- ".`;
+const DICTATE_TASKS = `You turn one spoken sentence into a to-do list. Reply with JSON only: {"tasks": ["...", "..."]}.
+- One item per separate thing to do, short, starting with a verb when natural ("Buy milk", "Call mom tomorrow").
+- Keep any date or time words with the task they belong to, exactly as said (tomorrow, Friday, 5pm, kal, every Monday).
+- Remove filler words. Keep the speaker's language mix. Do not invent tasks.`;
 const STEPS_SYSTEM = `You break a daily habit into short practice steps. The user does the practice; you only write step HEADLINES.
 Reply with JSON only: {"steps": [{"title": string, "min": integer, "type": "check" | "timer" | "record"}]}
 Rules:
@@ -171,6 +181,40 @@ export function aiRoutes() {
       segments: (r.segments ?? []).map((s) => ({ s: Math.round(s.start * 10) / 10, e: Math.round(s.end * 10) / 10, t: s.text.trim() })).filter((s) => s.t),
       model: MODELS.whisper,
     });
+  });
+
+  /**
+   * Speak instead of type (like Wispr Flow). Body: raw audio. Query: sec, spoken, mode (text | tasks).
+   * text → {text}: filler words gone, punctuation fixed, the speaker's own words and language mix kept.
+   * tasks → {tasks: string[]}: one breath split into separate tasks, date words kept for the app to read.
+   * Nothing is stored: the audio and text are only used to answer this request.
+   */
+  ai.post('/dictate', async (c) => {
+    const audio = c.get('body');
+    if (!audio.length || audio.length > MAX_AUDIO_BYTES) return c.json({ error: 'audio missing or too large' }, 413);
+    const sec = Math.min(300, Math.max(1, Number(c.req.query('sec')) || 15));
+    const over = await meter(c.env, c.get('pubkey'), sec);
+    if (over) return c.json({ error: over }, 429);
+    const spoken = SPOKEN_PROMPTS[c.req.query('spoken') ?? 'auto'] ?? {};
+    const w = await c.env.AI.run(MODELS.whisper, {
+      audio: b64(audio), vad_filter: true,
+      ...(spoken.language ? { language: spoken.language } : {}),
+      ...(spoken.prompt ? { initial_prompt: spoken.prompt } : {}),
+    } as never) as { text?: string };
+    const raw = (w.text ?? '').trim();
+    const mode = c.req.query('mode') === 'tasks' ? 'tasks' : 'text';
+    if (!raw) return c.json(mode === 'tasks' ? { tasks: [], raw } : { text: '', raw });
+    const r = await c.env.AI.run(MODELS.llm, {
+      messages: [{ role: 'system', content: mode === 'tasks' ? DICTATE_TASKS : DICTATE_TEXT }, { role: 'user', content: raw.slice(0, 6000) }],
+      max_tokens: 1200, temperature: 0.1,
+    } as never) as { response?: unknown };
+    if (mode === 'tasks') {
+      const j = parseJsonReply(r.response);
+      const tasks = (Array.isArray(j?.tasks) ? j!.tasks : []).map((t) => clip(t, 200).replace(/^[\d.\-•*\s]+/, '').trim()).filter(Boolean).slice(0, 20);
+      return c.json({ tasks: tasks.length ? tasks : [raw.slice(0, 200)], raw });
+    }
+    const text = typeof r.response === 'string' ? r.response.trim().replace(/^["“](.*)["”]$/s, '$1').replace(/,[ \t]*\n/g, '.\n').replace(/[ \t]+\n/g, '\n') : '';
+    return c.json({ text: text || raw, raw });
   });
 
   /** {title, minutes, context} → {steps: [{title, min, type}]}: headlines only, minutes fitted to the total. */

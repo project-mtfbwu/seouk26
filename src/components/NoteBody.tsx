@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Heading, List, ListChecks, ListOrdered, ChevronDown } from 'lucide-react';
 import { newLine, numbers, parse, parseLine, serialize, shortcut, type Line, type LineKind } from '../lib/blocks';
+import { DictateButton } from './Dictate';
 
 const LISTS: LineKind[] = ['ul', 'ol', 'check'];
 
@@ -23,6 +24,19 @@ export function NoteBody({ body, onChange, placeholder, focusRef, titleLine }: {
   const want = useRef<{ id: string; pos: number } | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const blurT = useRef<number | undefined>(undefined);
+  const caret = useRef<{ id: string; pos: number } | null>(null); // where spoken text goes
+  const [dictating, setDictating] = useState(false);
+  const keepCaret = (id: string, ta: HTMLTextAreaElement) => { caret.current = { id, pos: ta.selectionEnd }; };
+  /** put spoken text at the caret (or at the end), as if it had been typed or pasted there */
+  function insert(text: string) {
+    const c = caret.current;
+    let i = c ? lines.findIndex((l) => l.id === c.id) : -1;
+    if (i < 0) i = lines.length - 1;
+    const l = lines[i], pos = c && i >= 0 && lines[i].id === c.id ? Math.min(c.pos, l.text.length) : l.text.length;
+    const before = l.text.slice(0, pos), after = l.text.slice(pos);
+    const add = (before && !/\s$/.test(before) && !/^\n/.test(text) ? ' ' : '') + text + (after && !/^\s/.test(after) ? ' ' : '');
+    change(i, { value: before + add + after, selectionStart: pos + add.length } as HTMLTextAreaElement);
+  }
 
   // another device (or a restore) changed the text: take it, unless we're typing in it
   useEffect(() => { if (body !== last.current && !focused) { last.current = body; setLines(parse(body)); } }, [body, focused]);
@@ -95,6 +109,8 @@ export function NoteBody({ body, onChange, placeholder, focusRef, titleLine }: {
   const nums = numbers(lines);
   const empty = lines.length === 1 && !lines[0].text && lines[0].kind === 'p';
   const cur = focused ? lines.find((l) => l.id === focused) : undefined;
+  // while speaking, the bar (and its mic) stays up even if the text box lost focus
+  const bar = !cur && dictating ? lines.find((l) => l.id === caret.current?.id) ?? lines[lines.length - 1] : undefined;
   return (
     <>
       <div className="nb" role="group" aria-label="Note text">
@@ -114,7 +130,8 @@ export function NoteBody({ body, onChange, placeholder, focusRef, titleLine }: {
               aria-label={l.kind === 'check' ? 'Checklist item' : l.kind === 'ul' ? 'Bullet' : l.kind === 'ol' ? `Item ${nums[i]}` : l.kind === 'h' ? 'Heading' : i === 0 ? (titleLine ? 'Title' : 'Body') : 'Text'}
               placeholder={empty ? placeholder : undefined}
               onFocus={() => { clearTimeout(blurT.current); setFocused(l.id); }}
-              onBlur={() => { blurT.current = window.setTimeout(() => setFocused(null), 120); }}
+              onBlur={(e) => { keepCaret(l.id, e.currentTarget); blurT.current = window.setTimeout(() => setFocused(null), 120); }}
+              onSelect={(e) => keepCaret(l.id, e.currentTarget)}
               onChange={(e) => change(i, e.currentTarget)} onKeyDown={(e) => key(e, i)} />
           </div>
         ))}
@@ -125,13 +142,14 @@ export function NoteBody({ body, onChange, placeholder, focusRef, titleLine }: {
           else { want.current = { id: l.id, pos: 0 }; setLines([...lines]); }
         }} />
       </div>
-      {cur && <FormatBar kind={cur.kind} onKind={(k) => setKind(cur.id, k)} onDone={() => tas.current.get(cur.id)?.blur()} />}
+      {(cur || bar) && <FormatBar kind={(cur ?? bar)!.kind} onKind={(k) => setKind((cur ?? bar)!.id, k)} onDone={() => { const id = (cur ?? bar)!.id; tas.current.get(id)?.blur(); }}
+        mic={<DictateButton mode="text" onBusy={setDictating} onResult={(r) => { if (r.text) insert(r.text); }} />} />}
     </>
   );
 }
 
 /** Above the keyboard while writing, like the Apple Notes toolbar. */
-function FormatBar({ kind, onKind, onDone }: { kind: LineKind; onKind: (k: LineKind) => void; onDone: () => void }) {
+function FormatBar({ kind, onKind, onDone, mic }: { kind: LineKind; onKind: (k: LineKind) => void; onDone: () => void; mic?: React.ReactNode }) {
   const [lift, setLift] = useState(0);
   useEffect(() => {
     const vv = window.visualViewport; if (!vv) return;
@@ -148,6 +166,7 @@ function FormatBar({ kind, onKind, onDone }: { kind: LineKind; onKind: (k: LineK
       <B k="ul" label="Bulleted list" icon={<List />} />
       <B k="ol" label="Numbered list" icon={<ListOrdered />} />
       <B k="h" label="Heading" icon={<Heading />} />
+      {mic}
       <button className="nb-done-btn" aria-label="Done" onMouseDown={(e) => e.preventDefault()} onClick={onDone}><ChevronDown /></button>
     </div>
   );

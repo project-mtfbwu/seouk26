@@ -6,23 +6,25 @@
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlignLeft, ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, CornerDownRight, List, MoreVertical, Plus, Repeat, Star, Trash2, X,
+  AlignLeft, ArrowUpDown, Bell, CalendarClock, Check, ChevronDown, CornerDownRight, List, MoreVertical, Plus, Repeat, Star, Sun, Trash2, X,
 } from 'lucide-react';
 import { Header } from './Header';
 import { ShareLinkSheet } from './ShareLinkSheet';
 import { readQuick } from '../lib/quickdate';
+import { DictateButton } from './Dictate';
 import { PushDevice } from './HabitReminder';
 import { back, go } from '../lib/router';
 import { createNote, getNote, save } from '../lib/store';
 import { newId, type Note, type TaskItem } from '../lib/types';
 import { addDays, parseYmd, today as todayYmd } from '../lib/calendar';
 import {
-  completeTask, dateGroup, dueLabel, NOTIFY, orderTasks, REPEATS, repeatLabel, starred, subtasksOf, type SortMode, type TaskRepeat,
+  completeTask, dateGroup, dueLabel, dueToday, NOTIFY, orderTasks, REPEATS, repeatLabel, starred, subtasksOf, type SortMode, type TaskRepeat,
 } from '../lib/tasks';
 import { usePushStatus } from '../lib/push';
 import { toast } from '../lib/ui';
 
 const STARRED = 'starred';
+const TODAY = 'today';
 const LAST_LIST = 'sk:tasks-list';
 const SORT = 'sk:tasks-sort';
 const listName = (n: Note) => n.title.trim() || 'My Tasks';
@@ -162,7 +164,7 @@ function WhenChip({ w, onClear, from }: { w: When; onClear?: () => void; from?: 
 }
 
 // ---- add a task ------------------------------------------------------------------------------
-function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId: string; star: boolean; onClose: () => void }) {
+function AddTaskSheet({ lists, listId, star, forToday, onClose }: { lists: Note[]; listId: string; star: boolean; forToday?: boolean; onClose: () => void }) {
   const [text, setText] = useState('');
   const [details, setDetails] = useState('');
   const [showDetails, setShowDetails] = useState(false);
@@ -175,7 +177,8 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
   const [ignored, setIgnored] = useState('');
   const q = useMemo(() => text.trim() && !w.due ? readQuick(text, todayYmd()) : null, [text, w.due]);
   const typed = q && ignored !== q.matched.join(' ') ? q : null;
-  const eff: When = w.due ? w : typed ? { due: typed.due, time: typed.time, repeat: typed.repeat, notify: typed.time ? 0 : undefined } : {};
+  const [noToday, setNoToday] = useState(false);
+  const eff: When = w.due ? w : typed ? { due: typed.due, time: typed.time, repeat: typed.repeat, notify: typed.time ? 0 : undefined } : forToday && !noToday ? { due: todayYmd() } : {};
   const ok = text.trim().length > 0;
   const input = useRef<HTMLInputElement>(null);
   /** Enter saves and stays open for the next task (rapid entry); the Save button saves and closes */
@@ -196,9 +199,51 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
     onClose();
   }
   const close = () => { if (count) toast(`${count} task${count > 1 ? 's' : ''} added`); onClose(); };
+  // several tasks said in one go: show them to tick before adding (step 4 of the fast-input track)
+  const [spoken, setSpoken] = useState<{ text: string; on: boolean }[] | null>(null);
+  function heard(r: { tasks?: string[] }) {
+    const ts = (r.tasks ?? []).filter(Boolean);
+    if (ts.length === 1) { setText(ts[0]); input.current?.focus(); }
+    else if (ts.length > 1) setSpoken(ts.map((t) => ({ text: t, on: true })));
+  }
+  function addSpoken() {
+    const pick = (spoken ?? []).filter((x) => x.on && x.text.trim());
+    const id = target || defaultList(lists);
+    const made: TaskItem[] = pick.map((x) => {
+      const q = readQuick(x.text, todayYmd());
+      return { id: newId('t'), text: (q?.clean || x.text).trim(), done: false, ...(q ? { due: q.due, time: q.time, repeat: q.repeat, notify: q.time ? 0 : undefined } : {}) };
+    });
+    if (made.length) { updateTasks(id, (ts) => [...made, ...ts]); localStorage.setItem(LAST_LIST, id); }
+    toast(`${made.length + count} task${made.length + count === 1 ? '' : 's'} added`);
+    onClose();
+  }
   return (
     <>
       <Sheet label="Add a task" onClose={close} className="tk-add">
+        {spoken ? (
+          <div className="tk-spoken">
+            <h2 className="tk-sheet-h">You said {spoken.length} tasks</h2>
+            <ul>
+              {spoken.map((x, i) => {
+                const q = readQuick(x.text, todayYmd());
+                const w2: When | null = q ? { due: q.due, time: q.time, repeat: q.repeat, notify: q.time ? 0 : undefined } : null;
+                return (
+                  <li key={i}>
+                    <label className="tk-spoken-row">
+                      <input type="checkbox" checked={x.on} onChange={(e) => setSpoken(spoken.map((y, k) => k === i ? { ...y, on: e.target.checked } : y))} />
+                      <span><span className="tk-spoken-t">{(q?.clean || x.text)}</span>{w2?.due && <WhenChip w={w2} />}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="tk-add-bar">
+              <button type="button" className="btn-ghost tk-back" onClick={() => setSpoken(null)}>Back</button>
+              <span className="spacer" />
+              <button type="button" className="tk-save" disabled={!spoken.some((x) => x.on)} onClick={addSpoken}>Add {spoken.filter((x) => x.on).length}</button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={(e) => { e.preventDefault(); saveIt(); }}>
           <label className="sr-only" htmlFor="tk-new">New task</label>
           <input id="tk-new" ref={input} data-autofocus className="tk-add-title" value={text} placeholder="New task, e.g. Call Sam tomorrow 5pm" autoComplete="off" enterKeyHint="next"
@@ -210,7 +255,7 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
           )}
           {(eff.due || lists.length > 1) && (
             <div className="tk-add-meta">
-              {eff.due && <WhenChip w={eff} from={w.due ? undefined : typed?.matched.join(' ')} onClear={() => { if (w.due) setW({}); else setIgnored(typed!.matched.join(' ')); input.current?.focus(); }} />}
+              {eff.due && <WhenChip w={eff} from={w.due ? undefined : typed?.matched.join(' ')} onClear={() => { if (w.due) setW({}); else if (typed) setIgnored(typed.matched.join(' ')); else setNoToday(true); input.current?.focus(); }} />}
               {lists.length > 1 && (
                 <label className="tk-add-list"><List aria-hidden /><span className="sr-only">List</span>
                   <select value={target} onChange={(e) => setTarget(e.target.value)}>{lists.map((l) => <option key={l.id} value={l.id}>{listName(l)}</option>)}</select>
@@ -222,12 +267,14 @@ function AddTaskSheet({ lists, listId, star, onClose }: { lists: Note[]; listId:
             <button type="button" className={`icon-btn ${showDetails ? 'on' : ''}`} aria-pressed={showDetails} aria-label="Add details" onClick={() => setShowDetails((v) => !v)}><AlignLeft /></button>
             <button type="button" className={`icon-btn ${w.due ? 'on' : ''}`} aria-label="Add date and time" onClick={() => { if (!w.due && typed) { setW(eff); setText(typed.clean); } setWhen(true); }}><CalendarClock /></button>
             <button type="button" className={`icon-btn ${isStar ? 'starred' : ''}`} aria-pressed={isStar} aria-label="Star" onClick={() => setStar((v) => !v)}><Star fill={isStar ? 'currentColor' : 'none'} /></button>
+            <DictateButton mode="tasks" className="icon-btn" onResult={heard} />
             <span className="spacer" />
             <span className="tk-added" role="status">{count > 0 ? `${count} added` : ''}</span>
             {count > 0 && !ok ? <button type="button" className="tk-save" onClick={close}>Done</button>
               : <button type="submit" className="tk-save" disabled={!ok}>Save</button>}
           </div>
         </form>
+        )}
       </Sheet>
       {when && <WhenSheet value={w} onClose={() => setWhen(false)} onDone={(v) => { setW(v); setWhen(false); }} />}
     </>
@@ -329,15 +376,16 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
   const [sort, setSortState] = useState<SortMode>(() => (localStorage.getItem(SORT) as SortMode) || 'order');
   const setSort = (s: SortMode) => { localStorage.setItem(SORT, s); setSortState(s); };
   const last = localStorage.getItem(LAST_LIST);
-  const cur = listParam === STARRED ? STARRED
+  const cur = listParam === STARRED ? STARRED : listParam === TODAY ? TODAY
     : listParam && lists.some((l) => l.id === listParam) ? listParam
     : last && lists.some((l) => l.id === last) ? last : lists[0]?.id ?? '';
-  useEffect(() => { if (cur && cur !== STARRED) localStorage.setItem(LAST_LIST, cur); }, [cur]);
+  useEffect(() => { if (cur && cur !== STARRED && cur !== TODAY) localStorage.setItem(LAST_LIST, cur); }, [cur]);
   const list = lists.find((l) => l.id === cur);
   const today = todayYmd();
   const open = useMemo(() => (list ? orderTasks(list.tasks.filter((t) => !t.done), sort) : []), [list, sort]);
   const done = useMemo(() => (list ? list.tasks.filter((t) => t.done && !t.parentId).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : []), [list]);
   const stars = useMemo(() => (cur === STARRED ? starred(lists) : []), [cur, lists]);
+  const due = useMemo(() => (cur === TODAY ? dueToday(lists, today) : null), [cur, lists, today]);
   const openSubs = (id: string) => list!.tasks.filter((t) => t.parentId === id);
   const pick = (id: string) => go({ name: 'tasks', list: id }, true);
 
@@ -374,6 +422,7 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
       <div className="tk-tabbar">
       <div className="tk-tabs" role="tablist" aria-label="Task lists">
         <button role="tab" aria-selected={cur === STARRED} className={`tk-tab star ${cur === STARRED ? 'on' : ''}`} onClick={() => pick(STARRED)} aria-label="Starred"><Star fill={cur === STARRED ? 'currentColor' : 'none'} /></button>
+        <button role="tab" aria-selected={cur === TODAY} className={`tk-tab ${cur === TODAY ? 'on' : ''}`} onClick={() => pick(TODAY)}><Sun aria-hidden className="tk-tab-ico" /> Today</button>
         {lists.map((l) => (
           <button key={l.id} role="tab" aria-selected={cur === l.id} className={`tk-tab ${cur === l.id ? 'on' : ''}`} onClick={() => pick(l.id)}>{listName(l)}</button>
         ))}
@@ -381,10 +430,15 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
         <button className="tk-tab new" onClick={() => setNaming('new')}><Plus aria-hidden /> New list</button>
       </div>
 
-      <div className="tk-body" role="tabpanel" aria-label={cur === STARRED ? 'Starred' : list ? listName(list) : 'Tasks'}>
+      <div className="tk-body" role="tabpanel" aria-label={cur === STARRED ? 'Starred' : cur === TODAY ? 'Today' : list ? listName(list) : 'Tasks'}>
         <button className="tk-addrow" onClick={() => setAdding(true)}><span className="tk-addico"><Plus /></span>Add a task</button>
 
-        {cur === STARRED ? (
+        {cur === TODAY && due ? (
+          due.overdue.length + due.today.length ? <>
+            {due.overdue.length > 0 && <><h3 className="tk-group overdue">Overdue</h3><ul className="tk-list">{due.overdue.map(({ t, list: l }) => <TaskRow key={t.id} t={t} listId={l.id} listLabel={listName(l)} subs={subtasksOf(l.tasks, t.id)} />)}</ul></>}
+            {due.today.length > 0 && <><h3 className="tk-group">Today</h3><ul className="tk-list">{due.today.map(({ t, list: l }) => <TaskRow key={t.id} t={t} listId={l.id} listLabel={listName(l)} subs={subtasksOf(l.tasks, t.id)} />)}</ul></>}
+          </> : <Empty icon={<Sun />} title="Nothing due today" text="Tasks you add here, or give today's date, show up here." />
+        ) : cur === STARRED ? (
           stars.length ? <ul className="tk-list">{stars.map(({ t, list: l }) => <TaskRow key={t.id} t={t} listId={l.id} listLabel={listName(l)} subs={subtasksOf(l.tasks, t.id)} />)}</ul>
             : <Empty icon={<Star />} title="No starred tasks" text="Star important tasks to see them here." />
         ) : !lists.length ? (
@@ -417,7 +471,7 @@ export function TasksView({ notes, list: listParam }: { notes: Note[]; list?: st
       </div>
 
       <button className="tk-fab" onClick={() => setAdding(true)} aria-label="Add a task"><Plus /></button>
-      {adding && <AddTaskSheet lists={lists} listId={cur === STARRED ? (lists[0]?.id ?? '') : cur} star={cur === STARRED} onClose={() => setAdding(false)} />}
+      {adding && <AddTaskSheet lists={lists} listId={cur === STARRED || cur === TODAY ? (lists[0]?.id ?? '') : cur} star={cur === STARRED} forToday={cur === TODAY} onClose={() => setAdding(false)} />}
       {linkSheet && list && <ShareLinkSheet note={list} onClose={() => setLinkSheet(false)} />}
       {naming && (
         <NameSheet title={naming === 'new' ? 'Create new list' : 'Rename list'} initial={naming === 'rename' && list ? listName(list) : ''}

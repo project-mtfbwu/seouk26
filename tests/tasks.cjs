@@ -214,6 +214,26 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
   await ux(p, 'tasks dark', { primary: ['.tk-fab'] });
   await shot(p, '6-dark');
 
+  // ---- Today (like My Day): due today and overdue, across lists; adding here means today ----
+  await p.evaluate(() => { localStorage.setItem('sk:theme', 'light'); });
+  await p.emulateMedia({ colorScheme: 'light' }); await p.reload(); await p.waitForSelector('.tasks-v');
+  await p.getByRole('tab', { name: 'Today' }).click();
+  await p.click('.tk-fab');
+  const ts = p.getByRole('dialog', { name: 'Add a task' });
+  ok(await ts.locator('.tk-chip').textContent().then((t) => /Today/.test(t)), 'adding from Today starts with today\'s date');
+  await p.fill('#tk-new', 'Morning pages'); await p.keyboard.press('Enter');
+  await p.fill('#tk-new', 'Pay the bill tomorrow'); // typed words win over the default
+  ok(await ts.locator('.tk-chip').textContent().then((t) => !/^Today/.test(t.trim()) && /Tomorrow/.test(t)), 'typed date replaces the default');
+  await p.fill('#tk-new', ''); await ts.getByRole('button', { name: 'Done' }).click();
+  // an overdue task from another list
+  await p.evaluate(() => { const l = window.__sk.getState().notes.find((n) => n.kind === 'task' && !n.trashed); const d = new Date(Date.now() - 2 * 864e5); const due = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; window.__sk.save({ ...l, tasks: [{ id: 'od-' + Date.now(), text: 'Renew passport', done: false, due }, ...l.tasks] }); });
+  await row(p, 'Renew passport').waitFor();
+  ok(await p.getByRole('heading', { name: 'Overdue' }).isVisible() && await p.getByRole('heading', { name: 'Today', exact: true }).isVisible(), 'Today shows Overdue first, then Today');
+  ok(await row(p, 'Morning pages').isVisible(), 'the task added here is in Today');
+  await p.waitForSelector('.toast', { state: 'detached', timeout: 8000 }).catch(() => {});
+  await ux(p, 'today view', { primary: ['.tk-fab'] });
+  await shot(p, '7-today');
+
   // ---- data stays in the encrypted row ----
   const plain = await p.evaluate(() => JSON.stringify(window.__sk.getState().rows ?? ''));
   ok(!/dentist|insurance/i.test(plain), 'task text is not in the stored rows in readable form');
