@@ -6,6 +6,9 @@ const URL = process.env.SK_URL || 'http://127.0.0.1:8787/';
 const OUT = 'test-results/share'; fs.mkdirSync(OUT, { recursive: true });
 const ok = (m) => console.log('✓', m);
 const CLIP = `${OUT}/looks.webm`;
+// an "invert" LUT, like one exported from Resolve: proves every pixel goes through the LUT, in the right place
+const INV = `${OUT}/invert.cube`;
+{ const n = 9, rows = []; for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) rows.push([1 - r / (n - 1), 1 - g / (n - 1), 1 - b / (n - 1)].map((v) => v.toFixed(6)).join(' ')); fs.writeFileSync(INV, `TITLE "Invert test"\nLUT_3D_SIZE ${n}\n${rows.join('\n')}\n`); }
 if (!fs.existsSync(CLIP)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=6', '-c:v', 'libvpx', '-b:v', '600k', CLIP]);
 (async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -14,7 +17,7 @@ if (!fs.existsSync(CLIP)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-
     const c = await b.newContext({ ...devices['Pixel 7'], colorScheme: scheme });
     const p = await c.newPage();
     const errors = []; p.on('pageerror', (e) => errors.push(e.message));
-    await p.addInitScript(() => localStorage.setItem('sk:test', '1'));
+    await p.addInitScript(() => { localStorage.setItem('sk:test', '1'); const w = console.warn; console.warn = (...a) => { if (String(a[0]).startsWith('LUT:')) window.__lutWarn = String(a[0]) + ' ' + String(a[1]); w(...a); }; });
     await p.goto(URL);
     await p.waitForFunction(() => window.__sk && window.__sk.getState().ready && window.__sk.getState().keys);
     await p.evaluate(() => window.__sk.createNote('journal', { body: 'Day one.' }));
@@ -32,7 +35,8 @@ if (!fs.existsSync(CLIP)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-
     });
     const res = {};
     for (const [id, label] of [['none', 'None'], ['dim', 'Low light'], ['vivid', 'Vivid'], ['pastel', 'Pastel'], ['story', 'Storybook']]) {
-      await p.getByRole('radio', { name: label }).click(); await p.waitForTimeout(500);
+      // wait for the LUT to load and the card to redraw
+      await p.getByRole('radio', { name: label, exact: true }).click(); await p.waitForTimeout(900);
       res[id] = await stat();
       if (scheme === 'light') await p.locator('.sh-preview canvas').screenshot({ path: `${OUT}/look-${id}.png` });
     }
@@ -40,9 +44,32 @@ if (!fs.existsSync(CLIP)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-
       console.log('   ', JSON.stringify(res));
       if (!(res.dim.bright < res.none.bright - 15)) throw new Error('Low light is not darker than None');
       if (!(res.vivid.sat > res.none.sat + 0.05)) throw new Error('Vivid is not more saturated');
-      if (!(res.pastel.sat < res.none.sat - 0.2 && res.pastel.contrast < res.none.contrast && res.pastel.bright > res.dim.bright + 40)) throw new Error('Pastel is not softer and lighter');
+      if (!(res.pastel.sat < res.none.sat - 0.2 && res.pastel.contrast < res.none.contrast && res.pastel.bright > res.none.bright)) throw new Error('Pastel is not softer and lighter');
       if (!(res.story.blue < res.none.blue - 0.03)) throw new Error('Storybook is not warmer (less blue)');
       ok('None is the raw picture, Low light darkens it, Vivid saturates, Pastel fades and lightens, Storybook warms');
+      // own LUT: imported .cube inverts the picture pixel for pixel (GPU path, orientation and crop)
+      const px = () => p.evaluate(() => { const cv = document.querySelector('.sh-preview canvas'); return Array.from(cv.getContext('2d').getImageData(380, 300, 300, 40).data); });
+      await p.getByRole('radio', { name: 'None', exact: true }).click(); await p.waitForTimeout(600);
+      const raw = await px();
+      await p.locator('.sh-look-add input').setInputFiles(INV); await p.waitForTimeout(900);
+      if (!(await p.getByRole('radio', { name: /Invert test/ }).getAttribute('aria-checked') === 'true')) throw new Error('imported LUT not selected');
+      const inv = await px();
+      let err = 0, cnt = 0; for (let i = 0; i < raw.length; i += 4) for (let k = 0; k < 3; k++) { err += Math.abs(255 - raw[i + k] - inv[i + k]); cnt++; }
+      console.log(`    invert LUT: mean error ${(err / cnt).toFixed(2)} of 255`);
+      if (err / cnt > 2) throw new Error('imported LUT did not map every pixel correctly');
+      // strength 0 = untouched, 50 = half way
+      await p.getByLabel('Strength').fill('0'); await p.waitForTimeout(500);
+      const zero = await px(); let e0 = 0; for (let i = 0; i < raw.length; i++) e0 += Math.abs(raw[i] - zero[i]);
+      if (e0 / raw.length > 1) throw new Error('strength 0 still changes the picture');
+      await p.getByLabel('Strength').fill('100');
+      ok('an imported .cube (like one from DaVinci Resolve) is applied to every pixel exactly; Strength mixes it from 0 to 100%');
+      // a broken file is refused with a message
+      fs.writeFileSync(`${OUT}/bad.cube`, 'LUT_1D_SIZE 4\n0 0 0\n');
+      await p.locator('.sh-look-add input').setInputFiles(`${OUT}/bad.cube`);
+      await p.getByText(/1D LUT/).waitFor({ timeout: 3000 });
+      ok('a 1D or broken LUT is refused with a clear message');
+      const warn = await p.evaluate(() => window.__lutWarn || null);
+      if (warn) throw new Error('fell back to CPU: ' + warn);
     }
     bad += (await uxCheck(p, `share looks (${scheme})`)).length;
 

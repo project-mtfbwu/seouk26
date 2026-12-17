@@ -7,9 +7,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
 import { useStore } from '../lib/store';
+import { applyLutPixels, gradeOnGpu, loadLut, parseCube, type Lut } from '../lib/lut';
 import { VideoTrim, videoDuration } from './VideoTrim';
 import { useHabitData } from '../lib/habitStore';
-import { LOOKS, SCRIM, ditherPixels, gradePixels, lines, type Look, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
+import { LOOKS, ditherPixels, lines, type Look, shareStats, type SharePeriod, type ShareStats, type Tile } from '../lib/share';
 import { today as todayYmd } from '../lib/calendar';
 import { toast } from '../lib/ui';
 import { back } from '../lib/router';
@@ -75,8 +76,8 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { fmt: Format; style?: Style; accent?: string; look?: Look; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
-interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; scrim: number; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
+interface Opts { fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
 const isLight = (hex: string) => lum(hex) > 0.3;
@@ -94,23 +95,36 @@ function shortWhen(st: ShareStats) {
 }
 const tileText = (t: Tile) => `${t.n} ${t.label}`;
 
+/** The part of the source that fills a w×h card (like CSS object-fit: cover), in source pixels. */
+function coverCrop(img: Source, w: number, h: number) {
+  const { w: iw, h: ih } = sizeOf(img);
+  const s = Math.max(w / iw, h / ih), cw = w / s, ch = h / s;
+  return { x: (iw - cw) / 2, y: (ih - ch) / 2, w: cw, h: ch, iw, ih };
+}
+/** Draws the graded picture into a w×h canvas context: the LUT on the GPU at full size, else on the CPU. */
+function graded(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number, lut: Lut | undefined, amount: number) {
+  if (!lut || amount <= 0) { cover(ctx, img, w, h); return; }
+  const cr = coverCrop(img, w, h);
+  const out = gradeOnGpu(img, cr.iw, cr.ih, cr, w, h, lut, amount);
+  if (out) { ctx.drawImage(out, 0, 0, w, h); return; }
+  // CPU: a video regrades every frame, so it is graded at half size there
+  const k = img instanceof HTMLVideoElement ? 2 : 1;
+  const sm = scratch('grade', Math.round(w / k), Math.round(h / k));
+  const sx = sm.getContext('2d', { willReadFrequently: true })!;
+  cover(sx, img, sm.width, sm.height);
+  const d = sx.getImageData(0, 0, sm.width, sm.height); applyLutPixels(d.data, lut, amount); sx.putImageData(d, 0, 0);
+  ctx.drawImage(sm, 0, 0, w, h);
+}
 function paintBg(c: Ctx) {
-  const { ctx, W, H, o } = c;
+  const { ctx, W, H, o } = c, amount = o.amount ?? 1;
   if (o.dither) {
+    // grade first, then dither, like grading before the film stock
     const sm = scratch('bg', W / PX, H / PX);
     const sx = sm.getContext('2d', { willReadFrequently: true })!;
-    cover(sx, o.img, sm.width, sm.height);
-    const d = sx.getImageData(0, 0, sm.width, sm.height); gradePixels(d.data, o.look ?? 'dim'); ditherPixels(d.data, sm.width, sm.height, 4); sx.putImageData(d, 0, 0);
+    graded(sx, o.img, sm.width, sm.height, o.lut, amount);
+    const d = sx.getImageData(0, 0, sm.width, sm.height); ditherPixels(d.data, sm.width, sm.height, 4); sx.putImageData(d, 0, 0);
     ctx.imageSmoothingEnabled = false; ctx.drawImage(sm, 0, 0, W, H); ctx.imageSmoothingEnabled = true;
-  } else if (o.look === 'vivid' || o.look === 'pastel' || o.look === 'story') {
-    // a video regrades every frame, so it is graded at half size (still sharp enough under the card)
-    const k = o.img instanceof HTMLVideoElement ? 2 : 1;
-    const sm = scratch('grade', Math.round(W / k), Math.round(H / k));
-    const sx = sm.getContext('2d', { willReadFrequently: true })!;
-    cover(sx, o.img, sm.width, sm.height);
-    const d = sx.getImageData(0, 0, sm.width, sm.height); gradePixels(d.data, o.look); sx.putImageData(d, 0, 0);
-    ctx.drawImage(sm, 0, 0, W, H);
-  } else cover(ctx, o.img, W, H);
+  } else graded(ctx, o.img, W, H, o.lut, amount);
 }
 /** Grain, so flat colour reads as printed paper. */
 function grain(c: Ctx, x: number, y: number, w: number, h: number, alpha: number, n: number) {
@@ -122,8 +136,6 @@ function grain(c: Ctx, x: number, y: number, w: number, h: number, alpha: number
 function drawFrame(c: Ctx) {
   const { ctx, W, H, o, acc, ink } = c;
   paintBg(c);
-  const g = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, Math.max(W, H) * 0.62);
-  const sc = c.scrim; g.addColorStop(0, `rgba(0,0,0,${0.68 * sc})`); g.addColorStop(0.7, `rgba(0,0,0,${0.45 * sc})`); g.addColorStop(1, `rgba(0,0,0,${0.2 * sc})`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const m = 54, sw = 26, r = 34, sq = o.fmt === 'square';
   ctx.strokeStyle = acc; ctx.lineWidth = sw; rr(ctx, m + sw / 2, m + sw / 2, W - 2 * m - sw, H - 2 * m - sw, r); ctx.stroke();
   const head = o.stats.title.toUpperCase();
@@ -228,7 +240,6 @@ function drawHandset(c: Ctx) {
 function drawSignal(c: Ctx) {
   const { ctx, W, H, o, acc } = c, sq = o.fmt === 'square', story = o.fmt === 'story';
   paintBg(c);
-  ctx.fillStyle = `rgba(0,0,0,${0.5 * c.scrim})`; ctx.fillRect(0, 0, W, H);
   const rnd = seeded(o.stats.range.from + o.fmt), P = 66;
   ctx.fillStyle = acc; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 8;
   const plus = (x: number, y: number) => { ctx.fillRect(x - 18, y - 3, 36, 6); ctx.fillRect(x - 3, y - 18, 6, 36); };
@@ -311,10 +322,6 @@ function drawPoster(c: Ctx) {
 function drawClassic(c: Ctx) {
   const { ctx, W, H, o } = c;
   paintBg(c);
-  let g = ctx.createLinearGradient(0, 0, 0, H * 0.32); g.addColorStop(0, `rgba(0,0,0,${0.62 * c.scrim})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H * 0.32);
-  g = ctx.createLinearGradient(0, H * 0.38, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.45, `rgba(0,0,0,${0.55 * c.scrim})`); g.addColorStop(1, `rgba(0,0,0,${0.82 * c.scrim})`);
-  ctx.fillStyle = g; ctx.fillRect(0, H * 0.38, W, H * 0.62);
   const { sans, mono } = c, P = 72, cream = c.acc;
   ctx.textBaseline = 'alphabetic'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
   if (o.icon) ctx.drawImage(o.icon, P, P, 56, 56);
@@ -351,7 +358,7 @@ export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const acc = o.accent ?? '#fff4dc';
   const sans = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
   const c: Ctx = {
-    ctx, W, H, o, acc, scrim: SCRIM[o.look ?? 'dim'], ink: isLight(acc) ? '#141414' : '#ffffff', sans,
+    ctx, W, H, o, acc, ink: isLight(acc) ? '#141414' : '#ffffff', sans,
     heavy: `"Arial Black", "Helvetica Neue", Inter, Roboto, ${sans}`,
     serif: 'Didot, "Bodoni 72", "Times New Roman", "Noto Serif", Georgia, serif',
     mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
@@ -431,7 +438,25 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [fmt, setFmt] = useState<Format>('story');
   const [style, setStyle] = useState<Style>('frame');
   const [accent, setAccent] = useState<Accent>('yellow');
-  const [look, setLook] = useState<Look>('dim');
+  // look = a 3D LUT applied to the picture (bundled .cube files, or one you import), with a strength
+  const [look, setLook] = useState<Look>('lowlight');
+  const [strength, setStrength] = useState(100);
+  const [custom, setCustom] = useState<Lut>();
+  const [bundled, setBundled] = useState<Lut>();
+  useEffect(() => {
+    if (look === 'none' || look === 'custom') return;
+    let live = true;
+    setBundled(undefined);
+    void loadLut(look).then((l) => { if (live) setBundled(l); }).catch(() => toast("Couldn't load that look. Check your connection."));
+    return () => { live = false; };
+  }, [look]);
+  const lut = look === 'none' ? undefined : look === 'custom' ? custom : bundled;
+  async function importLut(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 12_000_000) { toast('That LUT is too big (over 12 MB).'); return; }
+    try { setCustom(parseCube(await f.text(), f.name.replace(/\.cube$/i, ''))); setLook('custom'); }
+    catch (err) { toast(err instanceof Error ? err.message : "Couldn't read that LUT."); }
+  }
   const accentHex = ACCENTS.find((a) => a.id === accent)!.c;
   const [bg, setBg] = useState(() => BACKGROUNDS[Math.floor(Math.random() * BACKGROUNDS.length)].id);
   const [photo, setPhoto] = useState<string>();
@@ -482,7 +507,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [icon, setIcon] = useState<HTMLImageElement>();
   useEffect(() => { void loadImg('/icon.svg').then(setIcon).catch(() => undefined); }, []);
   const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
-  optsRef.current = { fmt, style, accent: accentHex, look, icon, dither: ditherPhoto, stats: shown, tiles, line };
+  optsRef.current = { fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
   const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
   // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
@@ -508,16 +533,16 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' || bg === 'video' ? BACKGROUNDS[0].id : bg}.jpg`;
     void Promise.all([loadImg(src), loadImg('/icon.svg').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
-      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, look, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
+      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, lut, amount: strength / 100, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
     return () => { live = false; };
-  }, [fmt, style, accentHex, look, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fmt, style, accentHex, lut, strength, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const imageBlob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
   /** The video is made once per look: Save then Share reuses it. */
   async function videoBlob() {
-    const sig = JSON.stringify([vid!.key, clip, sound, optsRef.current, icon ? 1 : 0]);
+    const sig = JSON.stringify([vid!.key, clip, sound, { ...optsRef.current, lut: lut && `${lut.title}:${lut.size}:${lut.data.length}:${lut.data[lut.data.length >> 1]}` }, icon ? 1 : 0]);
     if (made.current?.sig === sig) return made.current.blob;
     const total = Math.round((clip[1] - clip[0]) * 10) / 10;
     const signal = { cancelled: false }; recSignal.current = signal;
@@ -643,11 +668,30 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
           <div className="sh-looks" role="radiogroup" aria-labelledby="sh-look-h">
             {LOOKS.map((l) => (
               <button key={l.id} role="radio" aria-checked={look === l.id} className={look === l.id ? 'on' : ''} title={l.hint} onClick={() => setLook(l.id)}>
-                <i className={`sh-look-sw ${l.id}`} style={{ '--sw-img': `url(/share/${BACKGROUNDS[0].id}.jpg) center / cover` } as React.CSSProperties} aria-hidden />{l.label}
+                <img className="sh-look-sw" src={`/luts/${l.id}.jpg`} alt="" />{l.label}
               </button>
             ))}
+            {custom && (
+              <button role="radio" aria-checked={look === 'custom'} className={look === 'custom' ? 'on' : ''} title={custom.title} onClick={() => setLook('custom')}>
+                <span className="sh-look-sw sh-look-own" aria-hidden>.cube</span><span className="sh-look-name">{custom.title}</span>
+              </button>
+            )}
+            <label className="sh-look-add" title="Import a 3D LUT (.cube), e.g. one exported from DaVinci Resolve">
+              <span className="sh-look-sw sh-look-own" aria-hidden>+</span>Import LUT
+              <input type="file" accept=".cube,text/plain" className="sr-only" onChange={(e) => void importLut(e)} />
+            </label>
           </div>
-          <p className="muted small">{LOOKS.find((l) => l.id === look)!.hint}.</p>
+          {look !== 'none' && (
+            <div className="sh-strength">
+              <label htmlFor="sh-strength">Strength</label>
+              <input id="sh-strength" type="range" min={0} max={100} step={5} value={strength} onChange={(e) => setStrength(+e.target.value)} />
+              <output htmlFor="sh-strength">{strength}%</output>
+            </div>
+          )}
+          <p className="muted small">
+            {look === 'custom' && custom ? `Your LUT “${custom.title}” (${custom.size}-point 3D .cube). ` : `${LOOKS.find((l) => l.id === look)?.hint ?? ''}. `}
+            Each look is a real 3D LUT applied to every pixel, like a grade in DaVinci Resolve; you can import your own .cube. Done on this device.
+          </p>
 
           <h3 className="sh-h"><label htmlFor="sh-title">Title</label></h3>
           <div className="sh-line">
