@@ -1,8 +1,7 @@
 /**
- * E-mails the owner when someone asks for access, through Cloudflare Email Routing's
- * send_email binding. It only sends to addresses verified in Email Routing, and only from the
- * seouk26.com domain, so it can't be used to mail anyone else. If e-mail isn't set up yet, the
- * request is still saved and shows in Settings; nothing fails.
+ * E-mails the owner when someone asks for access or joins, through Cloudflare Email Service
+ * (the send_email binding), from the seouk26.com domain, to the owner's address only.
+ * If e-mail isn't set up yet, the request is still saved and shows in Admin; nothing fails.
  */
 export type MailEnv = {
   MAILER?: { send(m: unknown): Promise<void> };
@@ -25,8 +24,8 @@ export function accessMail(from: string, to: string, r: { email: string; name: s
     r.note ? `Note: ${r.note}` : '',
     `When: ${when}`,
     '',
-    kind === 'joined' ? `See who's in, or remove them: ${origin}/#/settings` : `Approve or dismiss: ${origin}/#/settings`,
-    '(Settings → Access requests, signed in as the owner.)',
+    kind === 'joined' ? `See who's in, or remove them: ${origin}/#/admin` : `Approve or dismiss: ${origin}/#/admin`,
+    '(Admin, signed in as the owner.)',
   ].filter((l, i, a) => l || a[i - 1]).join('\r\n');
   const id = `<${crypto.randomUUID()}@${from.split('@')[1]}>`;
   return [
@@ -49,11 +48,14 @@ export async function notifyRequest(env: MailEnv, r: { email: string; name: stri
   const from = env.NOTIFY_FROM || 'hey@seouk26.com';
   const to = (env.NOTIFY_TO || env.OWNER_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!to.length) return 'no recipient';
-  const { EmailMessage } = await import('cloudflare:email');
   let sent = 0;
   for (const t of to) {
-    try { await env.MAILER.send(new EmailMessage(from, t, accessMail(from, t, r, origin, kind))); sent++; }
-    catch (e) { console.log('access request mail not sent:', (e as Error).message); }
+    // Email Service's structured send; the subject and body come from the same builder as the MIME form
+    const mime = accessMail(from, t, r, origin, kind);
+    const subject = `${kind === 'joined' ? 'Joined' : 'Access request'}: ${r.name ? `${r.name} (${r.email})` : r.email}`;
+    const text = new TextDecoder().decode(Uint8Array.from(atob(mime.split('\r\n\r\n')[1].replace(/\r\n/g, '')), (c) => c.charCodeAt(0)));
+    try { await env.MAILER.send({ to: t, from: { email: from, name: 'seouk26' }, replyTo: r.email, subject, text }); sent++; }
+    catch (e) { console.log('access mail not sent:', (e as { code?: string }).code ?? (e as Error).message); }
   }
   return sent ? 'sent' : 'failed';
 }

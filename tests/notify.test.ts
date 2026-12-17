@@ -16,7 +16,7 @@ describe('access request e-mail', () => {
     expect(body).toContain('Priya Ś asked for access');
     expect(body).toContain('E-mail: friend@example.com');
     expect(body).toContain('Note: Saw it on X');
-    expect(body).toContain('https://seouk26.com/#/settings');
+    expect(body).toContain('https://seouk26.com/#/admin');
   });
   it('does nothing when e-mail is not set up', async () => {
     expect(await notifyRequest({}, r, 'https://seouk26.com')).toBe('off');

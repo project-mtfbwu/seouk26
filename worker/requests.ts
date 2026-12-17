@@ -126,10 +126,11 @@ requestOwner.post('/:id/:action', async (c) => {
   return c.json({ ok: true, email: row.email });
 });
 
-/** Before the app: www → apex, and /login (behind Cloudflare Access) back to the app once signed in. */
-export function edgeRedirect(req: Request): Response | null {
+/** Before the app: www → apex; /login sends someone already signed in straight to the app (else the login page). */
+export async function edgeRedirect(req: Request, signedIn: (r: Request) => Promise<string | null>): Promise<Response | null> {
   const url = new URL(req.url);
   if (url.hostname.startsWith('www.')) { url.hostname = url.hostname.slice(4); return Response.redirect(url.toString(), 301); }
-  if (url.pathname === '/login' || url.pathname === '/login/') return new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store' } });
+  if ((url.pathname === '/login' || url.pathname === '/login/') && await signedIn(req).catch(() => null))
+    return new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store' } });
   return null;
 }

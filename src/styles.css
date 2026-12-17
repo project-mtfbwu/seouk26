@@ -1992,3 +1992,17 @@ ul.gd-helps li { font-size: var(--size-md, 1rem); }
 .adm-add svg { width: 16px; height: 16px; }
 .adm-foot { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--fg-muted); font-size: var(--size-sm); padding: 8px 16px 24px; }
 .adm-foot svg { width: 16px; height: 16px; }
+
+/* seouk26.com login */
+.login-card { margin-top: 8px; width: 100%; }
+.login-card h1 { margin: 4px 0 0; font-size: clamp(26px, 7vw, 34px); text-align: center; }
+.login-lede { margin: 0; text-align: center; color: var(--fg-muted); line-height: 1.5; }
+.login-lede b { color: var(--fg-default); overflow-wrap: anywhere; }
+.login-card .land-sent-ico { justify-self: center; }
+.login-code { font-family: var(--font-mono) !important; font-size: 28px !important; letter-spacing: .5em; text-align: center; padding-left: calc(12px + .25em) !important; }
+.login-row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.login-row .btn-link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.login-row .btn-link svg { width: 16px; height: 16px; }
+.login-card .land-small { justify-content: center; }
+
+.login-card .land-small a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--fg-default); font-weight: 700; }

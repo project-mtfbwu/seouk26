@@ -4,6 +4,7 @@
  * let in automatically; after that they wait for the owner. Every decision is logged.
  */
 import { accessEmail, type AccountEnv } from './account';
+import { endSessions } from './login';
 import { notifyRequest, type MailEnv } from './notify';
 
 export type MembersEnv = AccountEnv & MailEnv & { OWNER_EMAILS?: string; AUTO_APPROVE?: string };
@@ -51,6 +52,7 @@ export async function removeMember(env: MembersEnv, email: string, by: string) {
     env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) VALUES (?1, 'removed', ?2, ?3)").bind(email, by, Date.now()),
   ]);
   forget(email);
+  await endSessions(env, email); // logged out everywhere
 }
 
 export async function autoUsed(env: MembersEnv) {

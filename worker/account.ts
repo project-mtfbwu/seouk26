@@ -8,6 +8,7 @@
  * take a readable one again.
  */
 import { onFirstLogin, standing, ownersOf } from './members';
+import { sessionEmail } from './login';
 import { Hono } from 'hono';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
@@ -42,9 +43,15 @@ async function accessKey(team: string, kid: string, retry = true): Promise<Crypt
 }
 
 /** The signed-in e-mail, or null. Verifies signature, audience, issuer and expiry. */
+/**
+ * Who is signed in: seouk26's own session cookie (seouk26.com login), else a Cloudflare Access
+ * token (the old login; still honoured so nobody is thrown out mid-switch).
+ */
 export async function accessEmail(req: Request, env: AccountEnv): Promise<string | null> {
   const cookie = req.headers.get('cookie') ?? '';
   if (env.ACCESS_DEV === '1') { const m = /(?:^|;\s*)dev_access_email=([^;]+)/.exec(cookie); if (m) return decodeURIComponent(m[1]).toLowerCase(); }
+  const mine = await sessionEmail(req, env).catch(() => null);
+  if (mine) return mine;
   const team = env.ACCESS_TEAM_DOMAIN, aud = env.ACCESS_AUD;
   const token = req.headers.get('cf-access-jwt-assertion') ?? /(?:^|;\s*)CF_Authorization=([^;]+)/.exec(cookie)?.[1];
   if (!team || !aud || !token) return null;
@@ -73,8 +80,8 @@ accountRoutes.use('*', async (c, next) => { await next(); c.header('cache-contro
 
 accountRoutes.get('/', async (c) => {
   const email = await accessEmail(c.req.raw, c.env);
-  if (!email && c.env.ACCESS_DEV === '1' && /(?:^|;\s*)dev_access_gate=1/.test(c.req.header('cookie') ?? '')) return c.redirect('/cdn-cgi/access/login', 302);
-  if (!email) return c.json({ signedIn: false });
+  // signed out: show the front page (local development keeps a device-only journal unless a test asks for the gate)
+  if (!email) return c.json(c.env.ACCESS_DEV === '1' && !/(?:^|;\s*)dev_access_gate=1/.test(c.req.header('cookie') ?? '') ? { signedIn: false } : { signedIn: false, gated: true });
   // signed in, but not let in yet: the first few join automatically, the rest wait for the owner
   if ((await standing(c.env, email)) === 'none') {
     const wait = (p: Promise<unknown>) => { try { c.executionCtx.waitUntil(p); } catch { void p; } };

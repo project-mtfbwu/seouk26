@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
 import { memberGate } from './members';
+import { loginRoutes, type LoginEnv } from './login';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
-import { accountRoutes, type AccountEnv } from './account';
+import { accessEmail, accountRoutes, type AccountEnv } from './account';
 import { edgeRedirect, requestOwner, requestPublic, type RequestsEnv } from './requests';
 import { eraseShares, SHARE_FRAME_CSP, SHARE_PAGE, shareHtml, shareOwnerRoutes, sharePublicRoutes, sweepShares } from './share';
 
@@ -13,7 +14,7 @@ type Env = {
   ASSETS: Fetcher;
   MEDIA_QUOTA_BYTES: string;
   MAX_BLOB_BYTES: string;
-} & AiEnv & PushEnv & AccountEnv & RequestsEnv;
+} & AiEnv & PushEnv & AccountEnv & RequestsEnv & LoginEnv;
 type Vars = { pubkey: string; body: Uint8Array };
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -25,6 +26,8 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api');
 app.get('/health', (c) => c.json({ ok: true }));
 // Sign-in (Cloudflare Access): authenticated by the Access JWT, not the phrase key.
 app.route('/account', accountRoutes);
+// seouk26.com login: e-mail → 6-digit code → session cookie.
+app.route('/login', loginRoutes);
 // The front page's access requests (public) and the owner's list (signed-in owner only).
 app.route('/request', requestPublic);
 app.route('/requests', requestOwner);
@@ -33,7 +36,7 @@ app.route('/s', sharePublicRoutes());
 
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
-  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
+  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path.startsWith('/api/login/') || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
   // only people who've been let in may use the journal API (anyone can get a login code)
   const gate = await memberGate(c.req.raw, c.env);
   if (gate) return c.json({ error: gate.error }, gate.status);
@@ -187,7 +190,7 @@ export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, en
 };
 export default {
   async fetch(req, env, ctx) {
-    const early = edgeRedirect(req); if (early) return early;
+    const early = await edgeRedirect(req, (r) => accessEmail(r, env)); if (early) return early;
     const url = new URL(req.url);
     const m = url.pathname.match(SHARE_PAGE);
     if (m && req.method === 'GET') {
@@ -200,6 +203,11 @@ export default {
       headers.delete('x-frame-options');
       headers.delete('content-length');
       return new Response(html, { headers });
+    }
+    if ((url.pathname === '/login' || url.pathname === '/login/') && req.method === 'GET') { // the login page is part of the app
+      const index = await env.ASSETS.fetch(new Request(new URL('/index.html', url)));
+      const headers = new Headers(index.headers); headers.set('cache-control', 'no-store');
+      return new Response(index.body, { status: 200, headers });
     }
     return app.fetch(req, env, ctx);
   },

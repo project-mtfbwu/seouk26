@@ -75,10 +75,11 @@ export async function resolveConflict(keep: 'account' | 'device') {
   conflict = null; emit();
 }
 
-/** Forget the journal on this device and end the sign-in (for all Access apps). */
-export function logOut() {
+/** Forget the journal on this device and end the sign-in on the server too. */
+export async function logOut() {
   lock();
-  location.href = '/cdn-cgi/access/logout';
+  try { await fetch('/api/login/logout', { method: 'POST', headers: { 'x-seouk26': '1' }, credentials: 'same-origin' }); } catch { /* offline: the cookie is gone next time */ }
+  location.href = '/';
 }
 
 /** Open an old passkey-locked journal with its recovery phrase; after that, the e-mail code is enough. */
