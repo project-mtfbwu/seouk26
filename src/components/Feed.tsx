@@ -1,5 +1,4 @@
 import { Fragment, useMemo } from 'react';
-import { LockNudge } from './PrivacyLock';
 import { RequestsNudge } from './Requests';
 import { BookOpen, Captions, CaptionsOff, Pin, Share2 } from 'lucide-react';
 import { addMedia, createNote, useStore } from '../lib/store';
@@ -33,7 +32,6 @@ export function Feed({ notes, filter = 'all', onRecordVideo, shareText }: {
   return (
     <section className="view feed">
       <Header title="Journal" tabs={TABS} tab={filter} onTab={(f) => go({ name: 'journal', filter: f } as Route, true)} right={<><button className="icon-btn hdr-share" aria-label="Share my day" onClick={() => go({ name: 'share' })}><Share2 /></button><TranscriptToggle /></>} />
-      <LockNudge />
       <RequestsNudge />
       <div className="feed-composer">
         <Composer

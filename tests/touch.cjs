@@ -11,6 +11,9 @@ const ok = (m) => console.log('✓', m);
   await p.addInitScript(() => localStorage.setItem('sk:test', '1'));
   await p.goto(URL);
   await p.waitForFunction(() => window.__sk && window.__sk.getState().ready);
+  const start = p.getByRole('button', { name: 'Start my journal' });
+  if (await start.isVisible().catch(() => false)) await start.click();
+  await p.waitForFunction(() => window.__sk.getState().keys);
   // a long feed: text posts, then a voice note in the middle of the screen
   await p.evaluate(() => { for (let i = 0; i < 12; i++) window.__sk.createNote('journal', { body: `Entry ${i}: a positive mindset, I think I got my flow back` }); });
   const mic = p.getByLabel('Hold to record a voice note');

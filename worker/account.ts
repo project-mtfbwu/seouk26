@@ -12,6 +12,7 @@ import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { deriveKeys } from '../src/crypto/keys';
 
 export type AccountEnv = {
   DB: D1Database;
@@ -61,19 +62,6 @@ function keys(env: AccountEnv) {
 }
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const PHRASE = /^([a-z]+ ){11}[a-z]+$|^([a-z]+ ){23}[a-z]+$/;
-const B64U = /^[A-Za-z0-9_-]+$/;
-/** A passkey lock: the journal's public key and the phrase wrapped once per passkey. */
-export function validLock(x: unknown): x is { pub: string; keys: { id: string; salt: string; nonce: string; ct: string }[] } {
-  if (!x || typeof x !== 'object') return false;
-  const l = x as { pub?: unknown; keys?: unknown };
-  if (typeof l.pub !== 'string' || !/^[0-9a-f]{64}$/.test(l.pub) || !Array.isArray(l.keys) || l.keys.length < 1 || l.keys.length > 10) return false;
-  return l.keys.every((k: Record<string, unknown>) => k && typeof k === 'object'
-    && typeof k.id === 'string' && B64U.test(k.id) && k.id.length <= 1400
-    && typeof k.salt === 'string' && B64U.test(k.salt) && k.salt.length === 43
-    && typeof k.nonce === 'string' && B64U.test(k.nonce) && k.nonce.length === 32
-    && typeof k.ct === 'string' && B64U.test(k.ct) && k.ct.length <= 400);
-}
-
 export const accountRoutes = new Hono<{ Bindings: AccountEnv }>();
 accountRoutes.use('*', async (c, next) => { await next(); c.header('cache-control', 'no-store'); });
 
@@ -96,24 +84,24 @@ accountRoutes.put('/', async (c) => {
   if (c.req.header('x-seouk26') !== '1') return c.json({ error: 'bad request' }, 400); // not a plain cross-site form post
   const email = await accessEmail(c.req.raw, c.env);
   if (!email) return c.json({ error: 'not signed in' }, 401);
-  const body = (await c.req.json().catch(() => ({}))) as { phrase?: string; replace?: boolean; lock?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { phrase?: string; replace?: boolean; unlock?: boolean };
   const k0 = keys(c.env), id0 = k0.id(email), t0 = Date.now();
-  if (body.lock !== undefined) {
-    // Lock (or re-lock) with passkeys: keep only the wrapped phrase and forget the readable copy.
-    if (!validLock(body.lock)) return c.json({ error: 'bad lock' }, 400);
-    const json = JSON.stringify({ pub: body.lock.pub, keys: body.lock.keys.map(({ id, salt, nonce, ct }) => ({ id, salt, nonce, ct })) });
-    await c.env.DB.prepare("INSERT INTO accounts (id, sealed, passkeys, created_at, updated_at) VALUES (?1, '', ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET sealed = '', passkeys = ?2, updated_at = ?3").bind(id0, json, t0).run();
-    return c.json({ ok: true });
-  }
   const locked = await c.env.DB.prepare('SELECT passkeys FROM accounts WHERE id = ?').bind(id0).first<{ passkeys: string | null }>();
-  if (locked?.passkeys) return c.json({ error: 'locked' }, 423); // never take a readable copy back
   const phrase = (body.phrase ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!PHRASE.test(phrase)) return c.json({ error: 'bad phrase' }, 400);
+  if (locked?.passkeys) {
+    // Passkey locks are retired: take the phrase back only from someone who proves they hold it.
+    if (!body.unlock) return c.json({ error: 'locked' }, 423);
+    const pub = (JSON.parse(locked.passkeys) as { pub: string }).pub;
+    let mine = false; try { mine = (await deriveKeys(phrase)).pubkeyHex === pub; } catch { /* invalid words */ }
+    if (!mine) return c.json({ error: 'wrong phrase' }, 403);
+    body.replace = true;
+  }
   const k = keys(c.env), id = k.id(email), now = Date.now();
   const nonce = randomBytes(24);
   const sealed = toB64(new Uint8Array([...nonce, ...xchacha20poly1305(k.seal, nonce, utf8ToBytes(email)).encrypt(utf8ToBytes(phrase))]));
   const exists = await c.env.DB.prepare('SELECT 1 FROM accounts WHERE id = ?').bind(id).first();
   if (exists && !body.replace) return c.json({ error: 'exists' }, 409);
-  await c.env.DB.prepare('INSERT INTO accounts (id, sealed, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET sealed = ?2, updated_at = ?3').bind(id, sealed, now).run();
+  await c.env.DB.prepare('INSERT INTO accounts (id, sealed, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET sealed = ?2, passkeys = NULL, updated_at = ?3').bind(id, sealed, now).run();
   return c.json({ ok: true });
 });

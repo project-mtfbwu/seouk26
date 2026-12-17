@@ -1,8 +1,7 @@
 import { logOut, useAccount } from '../lib/account';
-import { LockGroup } from './PrivacyLock';
 import { RequestsGroup } from './Requests';
 import { useEffect, useState } from 'react';
-import { ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
+import { BookOpen, ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
@@ -45,13 +44,12 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
     <section className="view">
       <Header title="Settings" onBack={() => back({ name: 'journal' })} />
       <div className="ios">
-        {!isStandalone() && (
-          <Group title="App">
-            {canInstall
-              ? <Row icon={<Download />} tone="blue" label="Install seouk26" detail="Works offline, opens like an app" onClick={() => void install()} chevron />
-              : <Row icon={<Share />} tone="blue" label="Add to Home Screen" detail={isIOS() ? 'In Safari: Share → Add to Home Screen' : 'Use your browser menu → Install app'} />}
-          </Group>
-        )}
+        <Group title="App">
+          {!isStandalone() && (canInstall
+            ? <Row icon={<Download />} tone="blue" label="Install seouk26" detail="Works offline, opens like an app" onClick={() => void install()} chevron />
+            : <Row icon={<Share />} tone="blue" label="Add to Home Screen" detail={isIOS() ? 'In Safari: Share → Add to Home Screen' : 'Use your browser menu → Install app'} />)}
+          <Row icon={<BookOpen />} tone="gray" label="How to use seouk26" onClick={() => { location.href = '/guide'; }} chevron />
+        </Group>
         <Group title="Appearance" foot="Colours come from VS Code's Default Light+ and Dark+ themes. Mono uses JetBrains Mono (SIL Open Font License).">
           <Row icon={<Moon />} tone="purple" label="Theme">
             <div className="seg">
@@ -78,7 +76,6 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           </Group>
         )}
         {acct?.signedIn && <RequestsGroup />}
-        <LockGroup Group={Group} Row={Row} />
         <Group title="Recovery phrase" foot="Your spare key. Write it down and keep it safe.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal

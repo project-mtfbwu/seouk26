@@ -18,7 +18,7 @@ export function Landing() {
     <main className="land">
       <header className="land-top">
         <a className="land-brand" href="/"><img src="/icons/icon-192.png" alt="" width={32} height={32} /><b>seouk26</b><span>a.journal.loop</span></a>
-        <a className="land-login-link" href="/login">Log in</a>
+        <nav className="land-nav"><a href="/guide">How it works</a><a className="land-login-link" href="/login">Log in</a></nav>
       </header>
 
       <section className="land-hero">
@@ -50,7 +50,7 @@ export function Landing() {
         )}
       </section>
 
-      <footer className="land-foot">seouk26 · a.journal.loop · end-to-end encrypted</footer>
+      <footer className="land-foot"><a href="/guide">How to use seouk26</a> · a.journal.loop</footer>
     </main>
   );
 }

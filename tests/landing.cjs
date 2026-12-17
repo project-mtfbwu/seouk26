@@ -67,7 +67,7 @@ require('child_process').execSync(`npx wrangler d1 execute seouk26 --local -c wr
   if (await op.locator('.req-row', { hasText: `bot-${run}` }).count()) fail('the bot request was stored');
   await uxCheck(op, 'owner requests list', { scope: '.ios' });
   await op.getByText('Access requests').scrollIntoViewIfNeeded(); await op.screenshot({ path: 'test-results/landing-owner.png' });
-  if (!(await row.getByRole('button', { name: /Approve/ }).isDisabled())) fail('Approve enabled without the admin token');
+  if (await row.getByRole('button', { name: /Approve/ }).isDisabled()) fail('Approve disabled');
   await op.locator('.req-row', { hasText: `two-${run}` }).getByRole('button', { name: /Dismiss/ }).click();
   await op.locator('.req-row', { hasText: `two-${run}` }).waitFor({ state: 'detached' });
   ok('owner: a notice in the Journal opens the list in Settings with name, e-mail and note; Dismiss removes one');

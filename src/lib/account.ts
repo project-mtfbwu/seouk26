@@ -5,14 +5,15 @@
  */
 import { useSyncExternalStore } from 'react';
 import { deriveKeys, isValidPhrase, newPhrase, normalizePhrase } from '../crypto/keys';
-import { createPasskey, type Lock, usePasskey, unwrap, wrap } from '../crypto/passkey';
 import { getState, lock, storedPhrase, unlock } from './store';
 
-/** phrase: the server's readable copy (custodial). lock: set once locked with a passkey; then phrase is null. */
+/** An old passkey lock (retired): the journal's public key. Unlocked again with the recovery phrase. */
+export interface Lock { pub: string }
+/** phrase: the server's copy of the journal key. lock: only on journals locked with the retired passkey feature. */
 export interface Account { signedIn: boolean; email?: string; phrase?: string | null; lock?: Lock | null; /** sign-in exists but this visitor isn't signed in: show the front page */ gated?: boolean }
 let acct: Account | null = null;
 let conflict: { account: string; device: string } | null = null;
-let gate = false; // a passkey-locked account that this device hasn't opened yet
+let gate = false; // an old passkey-locked account that this device can't open by itself
 const ls = new Set<() => void>();
 const emit = () => ls.forEach((l) => l());
 export const useAccount = () => useSyncExternalStore((l) => { ls.add(l); return () => ls.delete(l); }, () => acct);
@@ -30,6 +31,10 @@ async function fetchAccount(): Promise<Account | null> {
     return null; // offline: open what this device has
   }
 }
+async function unlockAccount(phrase: string) {
+  const r = await fetch('/api/account', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify({ phrase, unlock: true }) });
+  if (!r.ok) throw new Error(`Could not update your account (${r.status})`);
+}
 async function savePhrase(phrase: string, replace = false) {
   const r = await fetch('/api/account', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify({ phrase, replace }) });
   if (!r.ok && r.status !== 409) throw new Error(`Could not save your journal to your account (${r.status})`);
@@ -42,8 +47,11 @@ export async function syncAccount() {
   if (!a?.signedIn) return;
   if (a.lock) {
     // Locked: the server can't give us the phrase. A device that already has this journal
-    // opens it; any other needs the passkey (or the recovery phrase).
-    if (getState().keys?.pubkeyHex !== a.lock.pub) { gate = true; emit(); }
+    // opens it and hands the key back; any other needs the recovery phrase once.
+    if (getState().keys?.pubkeyHex !== a.lock.pub) { gate = true; emit(); return; }
+    // This device has the journal: hand its key back so other devices open with just the e-mail code.
+    const local = (await storedPhrase()).trim();
+    try { await unlockAccount(local); acct = { ...a, phrase: local, lock: null }; emit(); } catch { /* try again next time */ }
     return;
   }
   const local = getState().keys ? (await storedPhrase()).trim() : '';
@@ -73,55 +81,7 @@ export function logOut() {
   location.href = '/cdn-cgi/access/logout';
 }
 
-async function putLock(l: Lock) {
-  const r = await fetch('/api/account', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify({ lock: l }) });
-  if (!r.ok) throw new Error(`Could not lock your journal (${r.status})`);
-}
-
-/** Pending second step when the browser made the passkey but didn't return its key yet (Safari). */
-let pending: { id: string; salt: Uint8Array } | null = null;
-
-/**
- * Lock this journal with a new passkey: wrap the phrase with the passkey's key, store only that,
- * and make the server drop its readable copy. Returns 'confirm' when one more tap is needed.
- */
-export async function lockWithPasskey(): Promise<'done' | 'confirm'> {
-  const email = acct?.email; const keys = getState().keys;
-  if (!email || !keys) throw new Error('Sign in first.');
-  let prf: Uint8Array | undefined; let id: string; let salt: Uint8Array;
-  if (pending) { ({ id, salt } = pending); prf = (await usePasskey([{ id, salt }])).prf; }
-  else {
-    const made = await createPasskey(email);
-    ({ id, salt, prf } = made);
-    if (!prf) { pending = { id, salt }; return 'confirm'; }
-  }
-  pending = null;
-  const phrase = normalizePhrase(await storedPhrase());
-  if ((await deriveKeys(phrase)).pubkeyHex !== keys.pubkeyHex) throw new Error('This device lost track of its phrase. Open the journal again first.');
-  const entry = wrap(phrase, prf!, id, salt, email);
-  if (unwrap(entry, prf!, email) !== phrase) throw new Error('Self-check failed; nothing was changed.');
-  const l: Lock = { pub: keys.pubkeyHex, keys: [...(acct?.lock?.keys ?? []).filter((k) => k.id !== id), entry] };
-  await putLock(l);
-  acct = { ...acct!, phrase: null, lock: l }; emit();
-  return 'done';
-}
-export const lockPending = () => !!pending;
-
-/** Open a passkey-locked journal on this device. */
-export async function openWithPasskey() {
-  const l = acct?.lock; const email = acct?.email;
-  if (!l || !email) throw new Error('Nothing to open.');
-  const { id, prf } = await usePasskey(l.keys);
-  const e = l.keys.find((k) => k.id === id);
-  if (!e) throw new Error("That passkey isn't one of this journal's.");
-  let phrase: string;
-  try { phrase = unwrap(e, prf, email); } catch { throw new Error("That passkey couldn't open this journal."); }
-  if (getState().keys) lock();
-  await unlock(phrase, true);
-  gate = false; emit();
-}
-
-/** Open a passkey-locked journal with its recovery phrase instead (lost passkey, other browser). */
+/** Open an old passkey-locked journal with its recovery phrase; after that, the e-mail code is enough. */
 export async function openWithPhrase(input: string) {
   const l = acct?.lock;
   const phrase = normalizePhrase(input);
@@ -129,6 +89,8 @@ export async function openWithPhrase(input: string) {
   if ((await deriveKeys(phrase)).pubkeyHex !== l.pub) throw new Error('That phrase opens a different journal.');
   if (getState().keys) lock();
   await unlock(phrase, true);
+  await unlockAccount(phrase);
+  acct = { ...acct!, phrase, lock: null };
   gate = false; emit();
 }
 

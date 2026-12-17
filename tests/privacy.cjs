@@ -1,5 +1,5 @@
 // Privacy between people: three signed-in people (owner, developer, tester) can't see or touch
-// each other's journals, and a passkey-locked journal can't be opened by the server or the owner.
+// each other's journals; journals locked with the retired passkey feature unlock only with their own phrase.
 // node tests/privacy.cjs   (needs `wrangler dev` on :8787 with ACCESS_DEV=1)
 const { chromium, devices } = require('playwright');
 const { execSync } = require('child_process');
@@ -69,9 +69,6 @@ async function call(k, method, path, body, raw) {
     p.ctx = await browser.newContext({ ...devices['iPhone 13'] });
     await p.ctx.addCookies([{ name: 'dev_access_email', value: encodeURIComponent(p.email), url: URL }]);
     p.page = await p.ctx.newPage();
-    p.cdp = await p.ctx.newCDPSession(p.page);
-    await p.cdp.send('WebAuthn.enable');
-    await p.cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
     p.errors = []; p.page.on('pageerror', (e) => p.errors.push(e.message));
     await p.page.goto(URL);
     await p.page.getByLabel('New entry').fill(`${p.mark} private thoughts`);
@@ -96,77 +93,67 @@ async function call(k, method, path, body, raw) {
   }
   ok('Server: every entry in the database is ciphertext; none of the three entries is readable there');
 
-  // ---------- 3. the developer locks her journal with a passkey ----------
+  // ---------- 3. a journal locked with the old passkey feature ----------
   const dev = PEOPLE[1], owner = PEOPLE[0];
-  const nudge = dev.page.getByRole('region', { name: 'Lock your journal' });
-  await nudge.waitFor();
-  await uxCheck(dev.page, 'lock nudge (light)', { scope: '.lock-nudge' });
-  await dev.page.screenshot({ path: 'test-results/privacy-nudge.png' });
-  const lockBtn = nudge.getByRole('button', { name: /Lock with passkey/ });
-  await lockBtn.click();
-  const finish = nudge.getByRole('button', { name: /Finish/ });
-  await Promise.race([nudge.waitFor({ state: 'detached', timeout: 15000 }), finish.waitFor({ timeout: 15000 }).then(() => finish.click())]);
-  await nudge.waitFor({ state: 'detached', timeout: 15000 });
-  const accts = d1(`SELECT sealed, passkeys FROM accounts WHERE updated_at >= ${START}`);
-  const locked = accts.filter((a) => a.passkeys);
-  if (locked.length < 1) fail('no account is locked');
-  const lk = locked.map((a) => JSON.parse(a.passkeys)).find((l) => dev.phrase && l.keys.length);
-  if (locked.some((a) => a.sealed !== '')) fail('a locked account still has a server-readable copy');
-  const all = JSON.stringify(accts);
-  for (const p of PEOPLE) if (all.includes(p.email) || all.includes(p.phrase.split(' ').slice(0, 4).join(' '))) fail('accounts table holds an e-mail or phrase in the clear');
-  ok("Lock: the developer's passkey lock made the server drop its readable copy (sealed = '', only the passkey-wrapped key remains)");
+  const { mnemonicToSeed } = await import('@scure/bip39');
+  const { hkdf } = await import('@noble/hashes/hkdf.js'); const { sha256 } = await import('@noble/hashes/sha2.js');
+  const pubOf = async (phrase) => Buffer.from(await ed.getPublicKeyAsync(hkdf(sha256, await mnemonicToSeed(phrase), Buffer.from('seouk26/v1'), Buffer.from('sign'), 32))).toString('hex');
+  const secret = /ACCOUNT_SECRET=(\S+)/.exec(require('fs').readFileSync('.dev.vars', 'utf8'))[1].replace(/=+$/, '');
+  const acctId = (email) => crypto.createHmac('sha256', Buffer.from(secret, 'base64url')).update(`seouk26/account-id|${email}`).digest('hex');
+  const devId = acctId(dev.email), devPub = await pubOf(dev.phrase);
+  const relock = () => d1(`UPDATE accounts SET sealed = '', passkeys = json_object('pub', '${devPub}', 'keys', json('[]')) WHERE id = '${devId}'`);
+  const devRow = () => d1(`SELECT sealed, passkeys FROM accounts WHERE id = '${devId}'`)[0];
+  if (!devRow()) fail("couldn't find the developer's account row");
+  relock();
+  const put = (page, body) => page.evaluate(async (b) => (await fetch('/api/account', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify(b) })).status, body);
+  const view = await dev.page.evaluate(async () => (await fetch('/api/account', { headers: { 'x-seouk26': '1' } })).json());
+  if (view.phrase !== null || !view.lock) fail('a locked account handed out a key');
+  if (await put(dev.page, { phrase: dev.phrase, replace: true }) !== 423) fail('locked account accepted a key without unlock');
+  if (await put(dev.page, { phrase: owner.phrase, unlock: true }) !== 403) fail("someone else's phrase unlocked the developer's account");
+  if (!devRow().passkeys) fail('wrong phrase changed the lock');
+  ok("Old lock: no key is handed out, and only the journal's own phrase can unlock it (someone else's phrase gets 403)");
 
-  const acctRes = await dev.page.evaluate(async () => (await fetch('/api/account', { headers: { 'x-seouk26': '1' } })).json());
-  if (acctRes.phrase !== null || !acctRes.lock) fail('server still hands out the phrase');
-  const put = await dev.page.evaluate(async (phrase) => (await fetch('/api/account', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-seouk26': '1' }, body: JSON.stringify({ phrase, replace: true }) })).status, dev.phrase);
-  if (put !== 423) fail('server accepted a readable copy back after locking: ' + put);
-  ok('Lock: the server now answers with no key, and refuses to take a readable copy back (423)');
-  if (!lk) fail('lock missing');
+  // The device that has the journal hands its key back by itself.
+  await dev.page.reload(); await dev.page.getByText(dev.mark).first().waitFor({ timeout: 20000 });
+  for (let t = 0; t < 40 && devRow().passkeys; t++) await new Promise((r) => setTimeout(r, 250));
+  if (devRow().passkeys || !devRow().sealed) fail("the developer's own device didn't unlock the account");
+  ok('Old lock, same device: the app unlocks it quietly; the journal stays as it was');
 
-  // ---------- 4. the developer on a "new device": passkey, then recovery phrase ----------
-  await dev.page.goto(URL + '#/settings');
-  await dev.page.getByText('Locked with passkey').waitFor();
-  await uxCheck(dev.page, 'settings privacy (locked)', { scope: '.ios' });
-  await dev.page.getByText('Locked with passkey').scrollIntoViewIfNeeded();
-  await dev.page.screenshot({ path: 'test-results/privacy-settings.png' });
-  dev.page.once('dialog', (d) => d.accept());
-  await dev.page.getByRole('button', { name: /Log out/ }).click();
-  await dev.page.waitForURL(/cdn-cgi\/access\/logout/);
-  if (await dev.page.evaluate(() => localStorage.getItem('sk:phrase'))) fail('phrase left behind after log out');
-  await dev.page.goto(URL);
-  await dev.page.getByRole('heading', { name: 'Open your journal' }).waitFor();
-  await uxCheck(dev.page, 'passkey gate (light)', { primary: ['.welcome-actions .btn-primary'] });
-  await dev.page.screenshot({ path: 'test-results/privacy-gate.png' });
-  await dev.page.emulateMedia({ colorScheme: 'dark' });
-  await uxCheck(dev.page, 'passkey gate (dark)', { primary: ['.welcome-actions .btn-primary'] });
-  await dev.page.emulateMedia({ colorScheme: 'light' });
-  await dev.page.getByRole('button', { name: 'Unlock with passkey' }).click();
-  await dev.page.getByText(dev.mark).first().waitFor({ timeout: 20000 });
-  ok('New device: the developer signs in, unlocks with her passkey and gets her journal back');
-
+  // A new device: the recovery phrase once, then the e-mail code is enough.
+  relock();
   const other = await browser.newContext({ ...devices['iPhone 13'] });
   await other.addCookies([{ name: 'dev_access_email', value: encodeURIComponent(dev.email), url: URL }]);
   const op = await other.newPage(); await op.goto(URL);
-  await op.getByRole('button', { name: 'Use my recovery phrase' }).click();
+  await op.getByRole('heading', { name: 'Open your journal' }).waitFor();
+  if (await op.getByText(/passkey/i).count()) fail('the gate still talks about passkeys');
+  await uxCheck(op, 'old-lock gate (light)', { primary: ['.welcome-actions .btn-primary'] });
+  await op.emulateMedia({ colorScheme: 'dark' });
+  await uxCheck(op, 'old-lock gate (dark)', { primary: ['.welcome-actions .btn-primary'] });
+  await op.emulateMedia({ colorScheme: 'light' });
+  await op.screenshot({ path: 'test-results/privacy-gate.png' });
   await op.getByLabel('Recovery phrase').fill(owner.phrase);
   await op.getByRole('button', { name: 'Open journal' }).click();
   await op.getByText('That phrase opens a different journal.').waitFor();
   await op.getByLabel('Recovery phrase').fill(dev.phrase);
   await op.getByRole('button', { name: 'Open journal' }).click();
   await op.getByText(dev.mark).first().waitFor({ timeout: 20000 });
-  ok("New device without the passkey: the owner's phrase is refused; her own recovery phrase opens it");
+  if (devRow().passkeys) fail('account still locked after the phrase opened it');
+  const third = await browser.newContext({ ...devices['iPhone 13'] });
+  await third.addCookies([{ name: 'dev_access_email', value: encodeURIComponent(dev.email), url: URL }]);
+  const tp = await third.newPage(); await tp.goto(URL);
+  await tp.getByText(dev.mark).first().waitFor({ timeout: 20000 });
+  ok("Old lock, new device: the owner's phrase is refused; her own phrase opens it once, then a third device opens with just the e-mail code");
 
-  // ---------- 5. the owner still can't get in, and isn't affected ----------
+  // ---------- 4. the owner isn't affected, and no passkey UI is left ----------
   const ownerView = await owner.page.evaluate(async () => (await fetch('/api/account', { headers: { 'x-seouk26': '1' } })).json());
   if (ownerView.email !== owner.email || ownerView.phrase === dev.phrase) fail("the owner's sign-in returned the developer's key");
   await owner.page.reload(); await owner.page.getByText(owner.mark).first().waitFor({ timeout: 20000 });
   if ((await owner.page.evaluate(() => document.body.innerText)).includes(dev.mark)) fail('owner sees developer entry');
-  ok("Owner: their sign-in returns only their own key; the developer's journal never appears");
-
+  if (await owner.page.getByText(/passkey/i).count()) fail('the journal still shows passkey UI');
   await owner.page.goto(URL + '#/settings');
-  await owner.page.getByText('Not locked yet').waitFor();
-  await uxCheck(owner.page, 'settings privacy (not locked)', { scope: '.ios' });
+  await owner.page.getByRole('heading', { name: 'Settings' }).first().waitFor();
+  if (await owner.page.getByText(/passkey/i).count()) fail('Settings still shows passkey UI');
   for (const p of [...PEOPLE]) if (p.errors.length) fail(`${p.who} page errors: ${p.errors.join(' | ')}`);
-  ok('Settings says plainly which journals are locked and which the server can still open; no page errors');
+  ok("Owner: only their own key and journal; no passkey screens left anywhere; no page errors");
   await browser.close();
 })().catch((e) => { console.error('✗', e.message); process.exit(1); });

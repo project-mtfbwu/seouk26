@@ -8,7 +8,9 @@ import { App } from './App';
 // A share link (/s/:id#key) opens only that one entry: no journal, no sign-in, no sync.
 const SHARED = /^\/s\/[A-Za-z0-9_-]+\/?$/.test(location.pathname);
 const root = createRoot(document.getElementById('root')!);
+const GUIDE = /^\/guide\/?$/.test(location.pathname); // how to use seouk26, readable signed out
 if (SHARED) void import('./components/SharedView').then(({ SharedView }) => root.render(<StrictMode><SharedView /></StrictMode>));
+else if (GUIDE) void import('./components/Guide').then(({ Guide }) => root.render(<StrictMode><Guide /></StrictMode>));
 else root.render(<StrictMode><App /></StrictMode>);
 
 // PWA: offline app shell. Only in production builds, so dev never serves stale code.
@@ -17,7 +19,7 @@ if (!SHARED && 'serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 // HabitStack reminders: keep the server's reminder times in step with the habits.
-if (!SHARED) void import('./lib/push').then((p) => p.startPushSync());
+if (!SHARED && !GUIDE) void import('./lib/push').then((p) => p.startPushSync());
 
 // Test hook for tests/features.cjs: only when this browser profile opted in.
 if (!SHARED && localStorage.getItem('sk:test') === '1') {
