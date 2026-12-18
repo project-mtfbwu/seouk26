@@ -66,6 +66,16 @@ export async function sessionEmail(req: Request, env: LoginEnv, wait?: (p: Promi
   return row.email;
 }
 
+/** Fresh proof of mailbox control; never accepts a legacy Access or test identity cookie. */
+export async function freshSessionEmail(req: Request, env: LoginEnv): Promise<string | null> {
+  const t = /(?:^|;\s*)sk_session=([A-Za-z0-9_-]{43})/.exec(req.headers.get('cookie') ?? '')?.[1];
+  if (!t) return null;
+  const now = Date.now();
+  const row = await env.DB.prepare('SELECT email FROM sessions WHERE id_hash = ?1 AND created_at >= ?2 AND expires_at > ?3')
+    .bind(tokenHash(t), now - 10 * 60e3, now).first<{ email: string }>();
+  return row?.email ?? null;
+}
+
 /** Ends every session of one person (used when the owner removes someone). */
 export async function endSessions(env: LoginEnv, email: string) {
   await env.DB.prepare('DELETE FROM sessions WHERE email = ?1').bind(email).run();
@@ -156,11 +166,12 @@ loginRoutes.post('/verify', async (c) => {
   }
   const token = B64U(randomBytes(32));
   const ua = (c.req.header('user-agent') ?? '').slice(0, 160);
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM login_codes WHERE email = ?1').bind(email),
-    c.env.DB.prepare('INSERT INTO sessions (id_hash, email, created_at, last_seen, expires_at, device) VALUES (?1, ?2, ?3, ?3, ?4, ?5)').bind(tokenHash(token), email, now, now + SESSION_MS, ua),
+  const [consumed] = await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM login_codes WHERE email = ?1 AND code_hash = ?2 AND expires_at >= ?3 AND tries < ?4').bind(email, row.code_hash, now, MAX_TRIES),
+    c.env.DB.prepare('INSERT INTO sessions (id_hash, email, created_at, last_seen, expires_at, device) SELECT ?1, ?2, ?3, ?3, ?4, ?5 WHERE changes() = 1').bind(tokenHash(token), email, now, now + SESSION_MS, ua),
     c.env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?1').bind(now),
   ]);
+  if (consumed.meta.changes !== 1) return bad('That code has already been used or expired. Ask for a new one.');
   c.header('set-cookie', cookie(c.req.raw, token, SESSION_MS / 1000));
   return c.json({ ok: true, email });
 });
