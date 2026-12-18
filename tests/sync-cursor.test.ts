@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync,readdirSync } from 'node:fs';
 import { describe,expect,it } from 'vitest';
 import { app } from '../worker/index';
 import { deriveKeys,newPhrase } from '../src/crypto/keys';
@@ -9,7 +9,7 @@ import { canonical,hashBody } from '../worker/auth';
 
 async function fixture(){
  const sql=new DatabaseSync(':memory:');
- for(const name of ['0001_init.sql','0013_sync_cursor.sql'])sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+ for(const name of readdirSync(new URL('../migrations/',import.meta.url)).filter(n=>n.endsWith('.sql')).sort())sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
  function prepare(statement:string,args:any[]=[]):any{
   return {bind:(...v:any[])=>prepare(statement,v),first:async()=>sql.prepare(statement).get(...args)??null,all:async()=>({results:sql.prepare(statement).all(...args)}),exec:()=>/^SELECT/i.test(statement)?{results:sql.prepare(statement).all(...args)}:{results:[],meta:{changes:Number(sql.prepare(statement).run(...args).changes)}}};
  }
