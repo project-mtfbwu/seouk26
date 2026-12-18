@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
 import { useStore } from '../lib/store';
+import { canRenderOffline, renderCardVideo } from '../lib/cardVideo';
 import { applyLutPixels, gradeOnGpu, loadLut, parseCube, type Lut } from '../lib/lut';
 import { VideoTrim, videoDuration } from './VideoTrim';
 import { useHabitData } from '../lib/habitStore';
@@ -45,7 +46,7 @@ function loadImg(src: string) {
   }
   return p;
 }
-type Source = HTMLImageElement | HTMLVideoElement;
+type Source = HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
 const sizeOf = (img: Source) => (img instanceof HTMLVideoElement ? { w: img.videoWidth || 1, h: img.videoHeight || 1 } : { w: img.width, h: img.height });
 function cover(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number) {
   const { w: iw, h: ih } = sizeOf(img);
@@ -76,7 +77,7 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Opts { /** seconds into the clip, for moving parts */ time?: number; fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
 interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
@@ -108,7 +109,7 @@ function graded(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number
   const out = gradeOnGpu(img, cr.iw, cr.ih, cr, w, h, lut, amount);
   if (out) { ctx.drawImage(out, 0, 0, w, h); return; }
   // CPU: a video regrades every frame, so it is graded at half size there
-  const k = img instanceof HTMLVideoElement ? 2 : 1;
+  const k = img instanceof HTMLImageElement ? 1 : 2;
   const sm = scratch('grade', Math.round(w / k), Math.round(h / k));
   const sx = sm.getContext('2d', { willReadFrequently: true })!;
   cover(sx, img, sm.width, sm.height);
@@ -376,7 +377,7 @@ function drawOrbit(c: Ctx) {
   const unit = `${word} · `, uw = ctx.measureText(unit).width, circ = 2 * Math.PI * r;
   const ring = unit.repeat(Math.max(1, Math.floor(circ / uw)));
   const spread = circ / ctx.measureText(ring).width; // stretch so the ring closes evenly
-  const t = o.img instanceof HTMLVideoElement ? o.img.currentTime : 0;
+  const t = o.time ?? (o.img instanceof HTMLVideoElement ? o.img.currentTime : 0);
   let a = -Math.PI / 2 + (t / 12) * Math.PI * 2;
   ctx.fillStyle = acc; ctx.textBaseline = 'middle';
   for (const ch of ring) {
@@ -517,7 +518,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [ditherPhoto, setDitherPhoto] = useState(false);
   const [srcTab, setSrcTab] = useState<'land' | 'photo' | 'video'>('land');
   // video background: a clip from a video you pick (at most MAX_S seconds); it never leaves the device
-  const [vid, setVid] = useState<{ url: string; key: string; duration: number }>();
+  const [vid, setVid] = useState<{ url: string; key: string; duration: number; file: Blob }>();
   const [clip, setClip] = useState<[number, number]>([0, MAX_S]);
   const clipRef = useRef(clip); clipRef.current = clip;
   const [playhead, setPlayhead] = useState<number>();
@@ -533,7 +534,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     const url = URL.createObjectURL(f);
     const duration = await videoDuration(url).catch(() => 0);
     if (!duration) { URL.revokeObjectURL(url); toast("Couldn't open that video. Try another one."); return; }
-    setVid((old) => { if (old) URL.revokeObjectURL(old.url); return { url, key: `${f.name}:${f.size}:${f.lastModified}`, duration }; });
+    setVid((old) => { if (old) URL.revokeObjectURL(old.url); return { url, key: `${f.name}:${f.size}:${f.lastModified}`, duration, file: f }; });
     setClip([0, Math.round(Math.min(duration, MAX_S) * 10) / 10]); // longer videos start as their first 15 s
     setBg('video'); setSrcTab('video');
   }
@@ -603,7 +604,15 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     preview.current?.pause();
     setRec({ t: 0, total });
     try {
-      const b = await recordCard(canvas.current!, vid!.url, clip[0], clip[1], sound, drawVideo, (t) => setRec({ t, total }), signal);
+      const progress = (t: number) => setRec({ t, total });
+      let b: Blob | undefined;
+      if (canRenderOffline()) { // frame by frame: never drops frames, whatever the look
+        try {
+          b = await renderCardVideo({ file: vid!.file, start: clip[0], end: clip[1], sound, canvas: canvas.current!, onProgress: progress, signal,
+            draw: (frame, t) => { if (canvas.current && optsRef.current) drawCard(canvas.current, { ...optsRef.current, img: frame, time: t }); } });
+        } catch (e) { if ((e as Error).name === 'AbortError') throw e; console.warn('offline video failed, recording live instead', e); }
+      }
+      b ??= await recordCard(canvas.current!, vid!.url, clip[0], clip[1], sound, drawVideo, progress, signal);
       made.current = { sig, blob: b };
       return b;
     } finally { recSignal.current = undefined; setRec(undefined); void preview.current?.play().catch(() => undefined); }
