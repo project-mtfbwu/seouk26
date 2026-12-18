@@ -107,7 +107,7 @@ export function Shell({ shareText }: { shareText?: string }) {
   return (
     <div className="app">
       <nav className="rail" aria-label="Primary">
-        <a className="rail-logo" href="#/" aria-label="seouk26 home"><img src="/icon.svg" alt="" /></a>
+        <a className="rail-logo" href="#/" aria-label="seouk26 home"><img src="/icons/icon-192.png" alt="" /></a>
         {NAV.filter((n) => !n.owner || isOwner).map((n) => (
           <a key={n.name} aria-label={n.label} href={`#/${n.name === 'journal' ? '' : n.name}`} className={`rail-item ${active === n.name ? 'on' : ''}`} aria-current={active === n.name ? 'page' : undefined}>
             {n.icon}<span>{n.label}</span>

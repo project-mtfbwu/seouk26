@@ -5,9 +5,8 @@
  * pick never leaves the device: the video card is drawn and recorded right here, in the browser.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Download, Film, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
+import { Camera, Download, Film, Flame, ImagePlus, Mountain, RotateCcw, Share2, Shuffle, Volume2, VolumeX, X } from 'lucide-react';
 import { useStore } from '../lib/store';
-import { canRenderOffline, renderCardVideo } from '../lib/cardVideo';
 import { applyLutPixels, gradeOnGpu, loadLut, parseCube, type Lut } from '../lib/lut';
 import { VideoTrim, videoDuration } from './VideoTrim';
 import { useHabitData } from '../lib/habitStore';
@@ -544,10 +543,20 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     if (photo) URL.revokeObjectURL(photo);
     setPhoto(URL.createObjectURL(f)); setBg('photo'); setSrcTab('photo'); e.target.value = '';
   }
-  const stats = useMemo(() => shareStats(notes, habits, marksOf, period, todayYmd()), [notes, habits, marksOf, period]);
+  // the streak ("4 days in a row") is shown only if you want it; the choice is remembered
+  const [showStreak, setShowStreakState] = useState(() => localStorage.getItem('sk:share-streak') !== '0');
+  const stats = useMemo(() => {
+    const st = shareStats(notes, habits, marksOf, period, todayYmd());
+    return showStreak ? st : { ...st, streak: 0 };
+  }, [notes, habits, marksOf, period, showStreak]);
   const suggestions = useMemo(() => lines(stats), [stats]);
   const [line, setLine] = useState('');
   const [edited, setEdited] = useState(false);
+  const setShowStreak = (on: boolean) => {
+    localStorage.setItem('sk:share-streak', on ? '1' : '0');
+    setShowStreakState(on);
+    if (!on && /in a row|straight/i.test(line)) setEdited(false); // drop a streak line you picked
+  };
   useEffect(() => { if (!edited) setLine(suggestions[0]); }, [suggestions, edited]);
   const [title, setTitle] = useState('');
   const [titleEdited, setTitleEdited] = useState(false);
@@ -560,7 +569,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [hold, setHold] = useState<string>();
 
   const [icon, setIcon] = useState<HTMLImageElement>();
-  useEffect(() => { void loadImg('/icon.svg').then(setIcon).catch(() => undefined); }, []);
+  useEffect(() => { void loadImg('/icons/icon-512.png').then(setIcon).catch(() => undefined); }, []);
   const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
   optsRef.current = { fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
   const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
@@ -586,7 +595,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     if (isVideo) return;
     let live = true;
     const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' || bg === 'video' ? BACKGROUNDS[0].id : bg}.jpg`;
-    void Promise.all([loadImg(src), loadImg('/icon.svg').catch(() => undefined)]).then(([img, icon]) => {
+    void Promise.all([loadImg(src), loadImg('/icons/icon-512.png').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
       requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, lut, amount: strength / 100, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
@@ -604,15 +613,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     preview.current?.pause();
     setRec({ t: 0, total });
     try {
-      const progress = (t: number) => setRec({ t, total });
-      let b: Blob | undefined;
-      if (canRenderOffline()) { // frame by frame: never drops frames, whatever the look
-        try {
-          b = await renderCardVideo({ file: vid!.file, start: clip[0], end: clip[1], sound, canvas: canvas.current!, onProgress: progress, signal,
-            draw: (frame, t) => { if (canvas.current && optsRef.current) drawCard(canvas.current, { ...optsRef.current, img: frame, time: t }); } });
-        } catch (e) { if ((e as Error).name === 'AbortError') throw e; console.warn('offline video failed, recording live instead', e); }
-      }
-      b ??= await recordCard(canvas.current!, vid!.url, clip[0], clip[1], sound, drawVideo, progress, signal);
+      const b = await recordCard(canvas.current!, vid!.url, clip[0], clip[1], sound, drawVideo, (t) => setRec({ t, total }), signal);
       made.current = { sig, blob: b };
       return b;
     } finally { recSignal.current = undefined; setRec(undefined); void preview.current?.play().catch(() => undefined); }
@@ -761,6 +762,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
             <input id="sh-title" value={title} maxLength={24} onChange={(e) => { setTitle(e.target.value); setTitleEdited(true); }} />
             {titleEdited && <button className="icon-btn" aria-label="Reset title" onClick={() => setTitleEdited(false)}><RotateCcw /></button>}
           </div>
+          <label className="switch-row sh-streak"><input type="checkbox" checked={showStreak} onChange={(e) => setShowStreak(e.target.checked)} /> <Flame aria-hidden /> Show my streak</label>
           <h3 className="sh-h"><label htmlFor="sh-line">Line</label></h3>
           <div className="sh-line">
             <input id="sh-line" value={line} maxLength={90} onChange={(e) => { setLine(e.target.value); setEdited(true); }} />

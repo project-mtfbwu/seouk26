@@ -2008,3 +2008,4 @@ ul.gd-helps li { font-size: var(--size-md, 1rem); }
 .login-card .land-small a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--fg-default); font-weight: 700; }
 .login-human:empty { display: none; }
 .login-human { display: flex; justify-content: center; }
+.sh-streak { margin: 14px 0 2px; min-height: 44px; }

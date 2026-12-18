@@ -159,7 +159,7 @@ To tune the limits, edit the `vars` in `wrangler.jsonc`: `MEDIA_QUOTA_BYTES` is 
 worker/            Hono API: signed-request auth, notes sync (D1), media (R2), usage, erase account
 migrations/        D1 schema
 public/            manifest.webmanifest, icons, _headers (CSP), theme boot
-scripts/           build-tokens.mjs (tokens.json → CSS), build-sw.mjs (service worker), make-icons.cjs
+scripts/           build-tokens.mjs (tokens.json → CSS), build-sw.mjs (service worker)
 src/crypto/        keys.ts (phrase → keys), seal.ts (notes), media.ts (chunked media)
 src/lib/           store.ts (offline-first sync), api.ts (signed fetch), recorder.ts, router.ts, ui.ts (toasts, PWA install)
 src/components/    Shell, Feed, EntryCard, Composer, VoiceNote, VideoRecorder, VideoMedia, ItemDetail, Lists, Settings, Palette
