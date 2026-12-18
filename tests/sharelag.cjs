@@ -21,7 +21,6 @@ function frames(f) {
     const c = await b.newContext({ ...devices['Pixel 7'], acceptDownloads: true });
     const p = await c.newPage();
     await p.addInitScript(() => localStorage.setItem('sk:test', '1'));
-    p.on('console', (m) => { if (/offline video|LUT/.test(m.text())) console.log('   console:', m.text().slice(0, 300)); });
     await p.goto(URL);
     await p.waitForFunction(() => window.__sk && window.__sk.getState().ready && window.__sk.getState().keys);
     await p.evaluate(() => window.__sk.createNote('journal', { body: 'Day one, showing up.' }));
@@ -30,6 +29,7 @@ function frames(f) {
     await p.getByRole('tab', { name: 'Video' }).click();
     await p.locator('.sh-photo-pick input[type=file][accept="video/*"]').setInputFiles(src);
     await p.getByRole('slider', { name: 'Clip end' }).waitFor();
+    if (process.env.STYLE) await p.getByRole('radio', { name: process.env.STYLE, exact: true }).click();
     await p.getByRole('radio', { name: look, exact: true }).click();
     await p.waitForTimeout(1500);
     const cdp = await c.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW });
@@ -43,7 +43,7 @@ function frames(f) {
     await p.getByRole('button', { name: 'Save video' }).click();
     const d = await dl; const f = `${OUT}/lag-${look}.${d.suggestedFilename().split('.').pop()}`; await d.saveAs(f);
     res[look] = { ...frames(f), makeS: +((Date.now() - t0) / 1000).toFixed(1), ...per };
-    console.log(look, JSON.stringify(res[look]));
+    console.log(process.env.STYLE || 'Frame', look, JSON.stringify(res[look]));
     await c.close();
   }
   await b.close();

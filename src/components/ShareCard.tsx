@@ -76,7 +76,7 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { /** seconds into the clip, for moving parts */ time?: number; /** every text in the app's mono font */ mono?: boolean; fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Opts { /** which look, so video can use the quick version */ look?: Look; /** 'overlay': draw everything but the picture */ layer?: 'all' | 'overlay'; /** seconds into the clip, for moving parts */ time?: number; /** every text in the app's mono font */ mono?: boolean; fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
 interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
@@ -105,7 +105,9 @@ function coverCrop(img: Source, w: number, h: number) {
 function graded(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number, lut: Lut | undefined, amount: number) {
   if (!lut || amount <= 0) { cover(ctx, img, w, h); return; }
   const cr = coverCrop(img, w, h);
-  const out = gradeOnGpu(img, cr.iw, cr.ih, cr, w, h, lut, amount);
+  // a moving picture is graded at 2/3 size (about 2.25× fewer pixels) and scaled up: same look, far less work
+  const g = img instanceof HTMLImageElement ? 1 : 1.5;
+  const out = gradeOnGpu(img, cr.iw, cr.ih, cr, Math.round(w / g), Math.round(h / g), lut, amount);
   if (out) { ctx.drawImage(out, 0, 0, w, h); return; }
   // CPU: a video regrades every frame, so it is graded at half size there
   const k = img instanceof HTMLImageElement ? 1 : 2;
@@ -117,6 +119,7 @@ function graded(ctx: CanvasRenderingContext2D, img: Source, w: number, h: number
 }
 function paintBg(c: Ctx) {
   const { ctx, W, H, o } = c, amount = o.amount ?? 1;
+  if (o.layer === 'overlay') return; // the card's text and shapes only, on a clear canvas
   if (o.dither) {
     // grade first, then dither, like grading before the film stock
     const sm = scratch('bg', W / PX, H / PX);
@@ -188,11 +191,15 @@ function oneBit(c: Ctx, x: number, y: number, w: number, h: number, cell: number
   }
   ctx.fill();
 }
+/** Handset's blue duotone over the picture (a colour blend, so it must sit right on the picture). */
+function duotone(ctx: CanvasRenderingContext2D, W: number, H: number, acc: string) {
+  ctx.globalCompositeOperation = 'color'; ctx.fillStyle = isLight(acc) ? '#2c45e0' : '#202020'; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(10,14,60,.28)'; ctx.fillRect(0, 0, W, H);
+}
 function drawHandset(c: Ctx) {
   const { ctx, W, H, o, acc, ink } = c, sq = o.fmt === 'square', story = o.fmt === 'story';
   paintBg(c);
-  ctx.globalCompositeOperation = 'color'; ctx.fillStyle = isLight(acc) ? '#2c45e0' : '#202020'; ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = 'rgba(10,14,60,.28)'; ctx.fillRect(0, 0, W, H);
+  if (o.layer !== 'overlay') duotone(ctx, W, H, acc);
   grain(c, 0, 0, W, H, 0.07, 9000);
   const pw = Math.round(W * 0.84), ph = story ? 1300 : sq ? 860 : 1080, px = (W - pw) / 2, py = (H - ph) / 2 - (story ? 30 : 10);
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14; ctx.fillStyle = acc; rr(ctx, px, py, pw, ph, 96); ctx.fill(); ctx.restore();
@@ -402,6 +409,56 @@ function drawOrbit(c: Ctx) {
   ctx.restore();
 }
 
+/**
+ * Looks for video, made from the browser's own blend modes: a few colour layers over the frame,
+ * which the phone's compositor does almost for free. Photos keep the full 3D LUT grade
+ * (drawn once); these are close to it, not identical. `a` scales with Strength.
+ */
+type Layer = [GlobalCompositeOperation, string, number]; // blend, colour, opacity at 100%
+const QUICK: Record<'lowlight' | 'vivid' | 'pastel' | 'storybook', { contrast: number; layers: Layer[] }> = {
+  // a stop under, slightly cool, highlights held
+  lowlight: { contrast: 0, layers: [['multiply', '#4a5068', 0.38], ['soft-light', '#000000', 0.2]] },
+  // more colour and more contrast
+  vivid: { contrast: 0.4, layers: [['saturation', 'hsl(0 100% 50%)', 0.3]] },
+  // lifted blacks, less contrast, candy tint
+  pastel: { contrast: 0, layers: [['saturation', 'hsl(0 0% 50%)', 0.3], ['screen', '#ffd6e8', 0.32], ['soft-light', '#b8f2ff', 0.2]] },
+  // warm pinks and mustard, flat blacks
+  storybook: { contrast: 0, layers: [['soft-light', '#1fb39a', 0.55], ['soft-light', '#ffb36b', 0.45], ['screen', '#3a2a40', 0.3]] },
+};
+function quickLook(ctx: CanvasRenderingContext2D, img: Source, W: number, H: number, look: keyof typeof QUICK, amount: number) {
+  const q = QUICK[look];
+  cover(ctx, img, W, H);
+  if (q.contrast) { ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = q.contrast * amount; cover(ctx, img, W, H); }
+  for (const [op, colour, a] of q.layers) { ctx.globalCompositeOperation = op; ctx.globalAlpha = a * amount; ctx.fillStyle = colour; ctx.fillRect(0, 0, W, H); }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+
+/**
+ * A video frame: the picture (and its look) changes every frame, the card on top does not.
+ * The card is drawn once into a kept canvas and laid over each frame, instead of redrawing
+ * thousands of grain specks, dots and letters 30 times a second.
+ */
+const overlay = { key: '', canvas: undefined as HTMLCanvasElement | undefined };
+export function drawCardFrame(canvas: HTMLCanvasElement, o: Opts) {
+  if (o.dither) { drawCard(canvas, o); return; } // dithering needs the picture under the card
+  const { w: W, h: H } = FORMATS[o.fmt];
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const t = o.time ?? (o.img instanceof HTMLVideoElement ? o.img.currentTime : 0);
+  // Orbit's ring turns, so its card is redrawn 15 times a second; the others never change while playing
+  const key = JSON.stringify([o.fmt, o.style, o.accent, o.mono, o.stats, o.tiles, o.line, !!o.icon, o.style === 'orbit' ? Math.floor(t * 15) : 0]);
+  if (overlay.key !== key || !overlay.canvas) {
+    overlay.canvas ??= document.createElement('canvas');
+    drawCard(overlay.canvas, { ...o, layer: 'overlay', time: t });
+    overlay.key = key;
+  }
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  if (o.look && o.look in QUICK && o.lut) quickLook(ctx, o.img, W, H, o.look as keyof typeof QUICK, o.amount ?? 1);
+  else graded(ctx, o.img, W, H, o.lut, o.amount ?? 1);
+  if (o.style === 'handset') duotone(ctx, W, H, o.accent ?? '#fff4dc');
+  ctx.drawImage(overlay.canvas, 0, 0);
+}
+
 const MONO = '"JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace';
 export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const { w: W, h: H } = FORMATS[o.fmt];
@@ -580,8 +637,8 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [icon, setIcon] = useState<HTMLImageElement>();
   useEffect(() => { void loadImg('/icons/icon-512.png').then(setIcon).catch(() => undefined); }, []);
   const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
-  optsRef.current = { mono, fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
-  const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
+  optsRef.current = { look, mono, fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
+  const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCardFrame(canvas.current, { ...optsRef.current, img: v }); };
   // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
     if (!isVideo || !vid) return;
