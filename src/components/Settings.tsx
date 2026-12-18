@@ -1,3 +1,4 @@
+import { BackupGroup } from './BackupGroup';
 import { RecoveryGroup } from './Recovery';
 import { logOut, useAccount } from '../lib/account';
 
@@ -81,6 +82,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           </Group>
         )}
         {acct?.signedIn && <RecoveryGroup />}
+        <BackupGroup />
         <Group title="Recovery phrase" foot="Your spare key. Save it safely. Email sign-in can restore journals with a sealed server recovery copy.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
