@@ -1,3 +1,4 @@
+import { RecoveryGroup } from './Recovery';
 import { logOut, useAccount } from '../lib/account';
 
 import { useEffect, useState } from 'react';
@@ -78,6 +79,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
             <Row icon={<ShieldCheck />} tone="blue" label="People and access requests" onClick={() => go({ name: 'admin' })} chevron />
           </Group>
         )}
+        {acct?.signedIn && <RecoveryGroup />}
         <Group title="Recovery phrase" foot="Your spare key. Save it safely. Email sign-in can restore journals with a sealed server recovery copy.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
