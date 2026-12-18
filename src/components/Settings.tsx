@@ -35,6 +35,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
   const count = useStore((s) => s.notes.length);
   const sync = useStore((s) => s.sync);
   const last = useStore((s) => s.lastSyncedAt);
+  const syncError=useStore(s=>s.syncError);
   const canInstall = useCanInstall();
   const [u, setU] = useState<{ used: number; count: number; quota: number }>();
   const [reveal, setReveal] = useState(false);
@@ -70,7 +71,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
         <RecordingGroup />
         <AiGroup />
         <Group title="Sync" foot="Journal entries and recordings are encrypted on your device before sync. AI and optional share previews have separate privacy settings.">
-          <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? 'Sync failed' : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
+          <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? (syncError||'Sync failed') : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
