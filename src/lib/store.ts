@@ -3,7 +3,7 @@
  * server holds) plus encrypted media; decrypted notes live in memory.
  */
 import { useSyncExternalStore } from 'react';
-import { createStore, del, get, set } from 'idb-keyval';
+import { createStore, del, get, set, setMany } from 'idb-keyval';
 import { deriveKeys, type Keys } from '../crypto/keys';
 import { open, seal } from '../crypto/seal';
 import { decryptMedia, encryptMedia } from '../crypto/media';
@@ -50,6 +50,7 @@ let notes = new Map<string, Note>();
 let dirty = new Set<string>();
 let pendingBlobs = new Set<string>();
 let lastSeq = 0;
+let cursor={seq:0,id:""};
 const k = (s: string) => `${state.keys!.pubkeyHex.slice(0, 16)}:${s}`;
 
 const isFolder = (n: Note) => (n.kind as string) === 'folder';
@@ -90,10 +91,7 @@ if (typeof window !== 'undefined') {
 
 async function persist() {
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = undefined; }
-  await Promise.all([
-    set(k('rows'), rows, idb), set(k('dirty'), [...dirty], idb),
-    set(k('pending'), [...pendingBlobs], idb), set(k('seq'), lastSeq, idb),
-  ]);
+  await setMany([[k('rows'),rows],[k('dirty'),[...dirty]],[k('pending'),[...pendingBlobs]],[k('seq'),lastSeq],[k('cursor-v2'),cursor]],idb);
 }
 
 // ---- session -----------------------------------------------------------------
@@ -111,6 +109,7 @@ export async function unlock(phrase: string, remember: boolean) {
   dirty = new Set((await get(kk('dirty'), idb)) ?? []);
   pendingBlobs = new Set((await get(kk('pending'), idb)) ?? []);
   lastSeq = (await get(kk('seq'), idb)) ?? 0;
+  cursor=(await get<{seq:number;id:string}>(kk('cursor-v2'),idb))??{seq:0,id:''};
   notes = new Map();
   emit({ keys });
   // Newest rows first, so the first screen shows after a small batch; the rest decrypt in
@@ -154,7 +153,7 @@ function clearSession() {
   void del(PHRASE_KEY, idb).catch(() => undefined);
   mediaUrls.forEach((u) => URL.revokeObjectURL(u));
   mediaUrls.clear();
-  rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set();
+  rows = {}; notes = new Map(); dirty = new Set(); pendingBlobs = new Set(); cursor={seq:0,id:''}; lastSeq=0;
   window.dispatchEvent(new Event('sk:vault')); // local caches keyed to the old vault (AI vectors) let go
 }
 
@@ -344,28 +343,40 @@ export function syncNow(): Promise<void> {
 }
 
 async function doSync() {
-  const keys = state.keys!;
+  const keys = state.keys!, gen=unlockGen;
+  const current=()=>gen===unlockGen && state.keys?.pubkeyHex===keys.pubkeyHex;
   if (!navigator.onLine) { emit({ sync: 'offline' }); return; }
   emit({ sync: 'syncing', syncError: undefined });
   try {
     // 1. media first, so no note ever points at a blob the server lacks
     for (const id of [...pendingBlobs]) {
       const enc: Uint8Array | undefined = await get(k(`blob:${id}`), idb);
-      if (enc) await api.putBlob(keys, id, enc);
+      if(!current())return;
+      if (!enc) throw new Error('A pending recording is missing from local storage.');
+      await api.putBlob(keys, id, enc);
+      if(!current())return;
       pendingBlobs.delete(id);
-      await persist(); publish();
+      await persist(); if(!current())return;publish();
     }
     // 2. push local edits
     const ids = [...dirty];
+    let rejected=false, retained=0;
     for (let i = 0; i < ids.length; i += 50) {
       const batch = ids.slice(i, i + 50).map((id) => rows[id]).filter(Boolean);
-      await api.push(keys, batch);
-      batch.forEach((r) => { if (rows[r.id]?.updated_at === r.updated_at) dirty.delete(r.id); });
+      if(!current())return;
+      const ack=await api.push(keys, batch);
+      if(!current())return;
+      if(!ack.accepted)throw new Error('Sync server is updating. Retry shortly.');
+      batch.forEach((r) => { if (ack.accepted!.includes(r.id) && rows[r.id]?.updated_at === r.updated_at) dirty.delete(r.id); else if(!ack.accepted!.includes(r.id))rejected=true; });
       await persist();
     }
-    // 3. pull. A small overlap covers writes that landed in the same millisecond.
+    if(rejected)cursor={seq:0,id:''}; // reconcile rejected or already-applied writes even if the cursor passed them
+    // 3. Pull every page, including rows that share an old server timestamp.
     for (;;) {
-      const { notes: remote } = await api.pull(keys, Math.max(0, lastSeq - 5000));
+      if(!current())return;
+      const {notes:remote,next_cursor:next,has_more:more}=await api.pull(keys,cursor.seq,cursor.id);
+      if(!current())return;
+      if(!next)throw new Error('Sync server is updating. Retry shortly.');
       for (const r of remote) {
         const local = rows[r.id];
         // Habit logs merge tick by tick instead of "newest row wins", so ticks made on two devices offline both survive.
@@ -375,26 +386,37 @@ async function doSync() {
           try { theirs = open<HabitLog>(state.keys!.notesKey, r.id, r.ciphertext, r.nonce); } catch { theirs = undefined; }
           if (theirs?.kind === 'hlog') {
             const merged = mergeLog(mine, theirs);
-            const keepLocal = local.updated_at >= r.updated_at;
+            const keepLocal = local.updated_at > r.updated_at;
             if (!keepLocal) { rows[r.id] = r; dirty.delete(r.id); notes.set(r.id, theirs as unknown as Note); }
             if (!sameDays(merged.days, (keepLocal ? mine : theirs).days)) save(merged as unknown as Note, { silent: true });
             continue;
           }
         }
-        if (local && local.updated_at >= r.updated_at) continue;
+        if(local && local.updated_at===r.updated_at && local.ciphertext===r.ciphertext && local.nonce===r.nonce && local.deleted===r.deleted){dirty.delete(r.id);continue;}
+        if(local && local.updated_at>r.updated_at)continue;
+        if(local && dirty.has(r.id) && !local.deleted){
+          const mine=open<Note>(keys.notesKey,r.id,local.ciphertext,local.nonce);
+          if(!SPECIAL.has(mine.kind) && !mine.attachments?.length){save({...mine,id:newId('n'),title:(mine.title||'Untitled')+' (sync conflict copy)',shares:undefined});}
+          else {await set(k('conflict:'+r.id+':'+local.updated_at),local,idb);if(!current())return;retained++;}
+        }
         rows[r.id] = r;
         dirty.delete(r.id);
         decryptRow(r);
       }
-      const maxSeq = remote.reduce((m, r) => Math.max(m, r.server_seq ?? 0), lastSeq);
-      const advanced = maxSeq > lastSeq;
-      lastSeq = maxSeq;
-      if (remote.length < 1000 || !advanced) break;
+      if(more && next.seq===cursor.seq && next.id===cursor.id)throw new Error('Sync cursor did not advance.');
+      cursor=next;lastSeq=Math.max(lastSeq,next.seq);
+      await persist();
+      if(!current())return;
+      if(!more)break;
     }
     await persist();
+    if(!current())return;
     publish();
-    emit({ sync: 'idle', lastSyncedAt: Date.now() });
+    if(retained)emit({sync:'error',syncError:'Conflicting records were saved locally for recovery.'});
+    else if(rejected && dirty.size)emit({sync:'error',syncError:'Some local changes still need to sync.'});
+    else emit({ sync: 'idle', lastSyncedAt: Date.now() });
   } catch (e) {
+    if(!current())return;
     const offline = !navigator.onLine || (e instanceof TypeError);
     emit({ sync: offline ? 'offline' : 'error', syncError: e instanceof ApiError ? e.message : String(e) });
   }
@@ -411,6 +433,6 @@ export const getState = () => state;
 export const usage = () => api.usage(state.keys!);
 export async function eraseAccount() {
   await api.deleteAccount(state.keys!);
-  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('vec'), idb);
+  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('cursor-v2'),idb); await del(k('vec'), idb);
   lock();
 }
