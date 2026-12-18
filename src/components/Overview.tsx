@@ -224,7 +224,7 @@ function MorningSetting() {
       {m.on && (
         <label className="field"><span>At</span><input type="time" value={m.time} onChange={(e) => e.target.value && set({ time: e.target.value })} /></label>
       )}
-      <p className="muted small">The notification only says "Your morning review is ready", never what's in it. Opening it brings you here.</p>
+      <p className="muted small">The notification only says "Time for your morning review", never what's in it. Opening it brings you here.</p>
       {m.on && push !== 'on' && <PushDevice />}
     </section>
   );
