@@ -76,7 +76,7 @@ export const ACCENTS = [
 ] as const;
 export type Accent = (typeof ACCENTS)[number]['id'];
 
-interface Opts { /** seconds into the clip, for moving parts */ time?: number; fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
+interface Opts { /** seconds into the clip, for moving parts */ time?: number; /** every text in the app's mono font */ mono?: boolean; fmt: Format; style?: Style; accent?: string; lut?: Lut; amount?: number; img: Source; dither: boolean; stats: ShareStats; tiles: Tile[]; line: string; icon?: HTMLImageElement; now?: Date }
 interface Ctx { ctx: CanvasRenderingContext2D; W: number; H: number; o: Opts; acc: string; ink: string; sans: string; heavy: string; serif: string; mono: string }
 
 const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
@@ -269,7 +269,7 @@ function drawSignal(c: Ctx) {
   ctx.fillText(`[${o.stats.range.from.slice(0, 4)}]`, P, y);
   ctx.font = `700 ${sq ? 38 : 44}px ${c.serif}`; ctx.fillText(`${BRAND} — ${TAG}`, P, y + (sq ? 50 : 58));
   ctx.font = `600 ${sq ? 38 : 44}px ${c.serif}`;
-  ctx.textAlign = 'right'; ctx.fillText(o.stats.streak > 1 ? `(${o.stats.streak} DAYS IN A ROW)` : '(LOGGED PRIVATELY)', W - P, y); ctx.textAlign = 'left';
+  if (o.stats.streak > 1) { ctx.textAlign = 'right'; ctx.fillText(`(${o.stats.streak} DAYS IN A ROW)`, W - P, y); ctx.textAlign = 'left'; }
   // the line in big pixel blocks at the bottom
   const safe = pixelSafe(o.line);
   if (safe && o.line) {
@@ -331,8 +331,6 @@ function drawClassic(c: Ctx) {
   while (tf > 56 && ctx.measureText(o.stats.title).width > W - 2 * P) { tf -= 6; ctx.font = `800 ${tf}px ${sans}`; }
   ctx.fillStyle = '#fff'; ctx.fillText(o.stats.title, P, y);
   ctx.font = `600 40px ${sans}`; ctx.fillStyle = cream; ctx.fillText(o.stats.when, P, y + 64);
-  ctx.font = `600 28px ${mono}`; ctx.fillStyle = cream; ctx.globalAlpha = 0.85;
-  ctx.fillText(`LOGGED PRIVATELY · ${MARK}`, P, H - P); ctx.globalAlpha = 1;
   const tiles = o.tiles.slice(0, 6);
   const cols = tiles.length <= 2 ? Math.max(1, tiles.length) : tiles.length === 4 ? 2 : 3;
   const rows = Math.ceil(tiles.length / cols);
@@ -404,6 +402,7 @@ function drawOrbit(c: Ctx) {
   ctx.restore();
 }
 
+const MONO = '"JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace';
 export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
   const { w: W, h: H } = FORMATS[o.fmt];
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -417,6 +416,7 @@ export function drawCard(canvas: HTMLCanvasElement, o: Opts) {
     serif: 'Didot, "Bodoni 72", "Times New Roman", "Noto Serif", Georgia, serif',
     mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
   };
+  if (o.mono) c.sans = c.heavy = c.serif = c.mono = MONO;
   ctx.textBaseline = 'alphabetic';
   ({ frame: drawFrame, handset: drawHandset, signal: drawSignal, poster: drawPoster, classic: drawClassic, orbit: drawOrbit } as const)[o.style ?? 'frame'](c);
 }
@@ -492,6 +492,15 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [fmt, setFmt] = useState<Format>('story');
   const [style, setStyle] = useState<Style>('frame');
   const [accent, setAccent] = useState<Accent>('yellow');
+  // Font: each style's own type, or everything in mono (remembered)
+  const [mono, setMonoState] = useState(() => localStorage.getItem('sk:share-mono') === '1');
+  const [fontsReady, setFontsReady] = useState(0);
+  const setMono = (on: boolean) => {
+    localStorage.setItem('sk:share-mono', on ? '1' : '0'); setMonoState(on);
+    // the canvas can only draw a font the page has loaded
+    if (on) void Promise.all(['400', '600', '700', '800'].map((w) => document.fonts.load(`${w} 40px "JetBrains Mono Variable"`))).then(() => setFontsReady((n) => n + 1));
+  };
+  useEffect(() => { if (mono) setMono(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // look = a 3D LUT applied to the picture (bundled .cube files, or one you import), with a strength
   const [look, setLook] = useState<Look>('lowlight');
   const [strength, setStrength] = useState(100);
@@ -571,7 +580,7 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
   const [icon, setIcon] = useState<HTMLImageElement>();
   useEffect(() => { void loadImg('/icons/icon-512.png').then(setIcon).catch(() => undefined); }, []);
   const optsRef = useRef<Omit<Opts, 'img'> | undefined>(undefined);
-  optsRef.current = { fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
+  optsRef.current = { mono, fmt, style, accent: accentHex, lut, amount: strength / 100, icon, dither: ditherPhoto, stats: shown, tiles, line };
   const drawVideo = (v: HTMLVideoElement) => { if (canvas.current && optsRef.current && v.readyState >= 2) drawCard(canvas.current, { ...optsRef.current, img: v }); };
   // live preview: the video loops, muted, and the card redraws over it (~30 fps)
   useEffect(() => {
@@ -597,10 +606,10 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
     const src = bg === 'photo' && photo ? photo : `/share/${bg === 'photo' || bg === 'video' ? BACKGROUNDS[0].id : bg}.jpg`;
     void Promise.all([loadImg(src), loadImg('/icons/icon-512.png').catch(() => undefined)]).then(([img, icon]) => {
       if (!live || !canvas.current) return;
-      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { fmt, style, accent: accentHex, lut, amount: strength / 100, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
+      requestAnimationFrame(() => canvas.current && drawCard(canvas.current, { mono, fmt, style, accent: accentHex, lut, amount: strength / 100, img, icon, dither: bg !== 'photo' || ditherPhoto, stats: shown, tiles, line }));
     }).catch(() => toast('Could not load that picture'));
     return () => { live = false; };
-  }, [fmt, style, accentHex, lut, strength, bg, photo, ditherPhoto, shown, line, hidden, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fmt, style, accentHex, lut, strength, bg, photo, ditherPhoto, shown, line, hidden, isVideo, mono, fontsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
 
   const imageBlob = () => new Promise<Blob>((res, rej) => canvas.current!.toBlob((b) => (b ? res(b) : rej(new Error('no image'))), bg === 'photo' && !ditherPhoto ? 'image/jpeg' : 'image/png', 0.92));
@@ -718,6 +727,11 @@ export function ShareCardView({ period: initial = 'today' }: { period?: SharePer
               <button key={st.id} role="radio" aria-checked={style === st.id} className={`chip${style === st.id ? ' on' : ''}`}
                 onClick={() => { setStyle(st.id); setAccent(st.accent); }}>{st.label}</button>
             ))}
+          </div>
+          <h3 className="sh-h" id="sh-font-h">Font</h3>
+          <div className="chips" role="radiogroup" aria-labelledby="sh-font-h">
+            <button role="radio" aria-checked={!mono} className={`chip${!mono ? ' on' : ''}`} onClick={() => setMono(false)}>Style’s own</button>
+            <button role="radio" aria-checked={mono} className={`chip sh-mono-chip${mono ? ' on' : ''}`} onClick={() => setMono(true)}>Mono</button>
           </div>
           <h3 className="sh-h" id="sh-acc-h">Colour</h3>
           <div className="sh-accents" role="radiogroup" aria-labelledby="sh-acc-h">
