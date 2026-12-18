@@ -1,3 +1,4 @@
+import { drainMail } from './outbox';
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
 import { memberGate } from './members';
@@ -185,6 +186,7 @@ app.onError((err, c) => {
 
 export { app };
 export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, env, ctx) => {
+  ctx.waitUntil(drainMail(env).catch(()=>console.error('mail outbox drain failed')));
   // Expired share links: checked every 10 minutes.
   if (new Date(_event.scheduledTime).getUTCMinutes() % 10 === 0) ctx.waitUntil(sweepShares(env).then((n) => { if (n) console.log('expired shares removed', n); }));
   if (!env.VAPID_PRIVATE) return;

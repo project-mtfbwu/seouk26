@@ -45,7 +45,7 @@ export function RequestsGroup() {
       await decideRequest(r.id, a);
       state = { ...s, requests: s.requests.filter((x) => x.id !== r.id) }; emit();
       if (a === 'dismiss') toast('Dismissed');
-      else if (s.canApprove) toast(`${r.email} can log in now. Let them know.`);
+      else if (s.canApprove) toast(`${r.email} can log in now. Approval email queued.`);
       else { // the Cloudflare sign-in list is still closed: they also need to be added there
         try { await navigator.clipboard.writeText(r.email); } catch { /* clipboard blocked */ }
         toast('Approved. E-mail copied: add it in Cloudflare so they get a login code.');
@@ -71,6 +71,10 @@ export function RequestsGroup() {
     <div className="req-row"><input type="search" aria-label="Search request history" placeholder="Search email or status" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
     {(s.history??[]).filter(r=>(r.email+' '+r.status+' '+r.name).toLowerCase().includes(filter.toLowerCase())).map(r=><div className="req-row" key={r.id}><div className="req-who"><b>{r.email}</b><small>{r.status} · {when(r.created_at)}{r.decided_at?' · decided '+when(r.decided_at):''}</small></div></div>)}
     </div><p>Latest 200 requests, including completed requests.</p></div>
+    <div className="ios-group"><h3>Notification history</h3><div className="ios-card">
+      {!(s.mail??[]).length && <p className="req-empty">No tracked notifications yet.</p>}
+      {(s.mail??[]).map(m=><div className="req-row" key={m.id}><div className="req-who"><b>{m.kind} · {m.status}</b><span>{m.email}</span><small>To: {m.recipient??'Not sent yet'} · {m.attempts} attempts · {when(m.updated_at)}</small>{m.error_code&&<small>{m.error_code}{m.status==='retry'?' · retry '+when(m.next_at):''}</small>}</div></div>)}
+    </div><p>Latest 100 access and OTP notifications. Accepted means the mail provider accepted it, not inbox delivery. Access notifications retry up to five attempts. OTP codes are never retained for retry; users request a new code.</p></div>
     <div className="ios-group">
       <h3>Access requests</h3>
       <div className="ios-card">

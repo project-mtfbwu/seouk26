@@ -5,7 +5,8 @@
  */
 import { accessEmail, type AccountEnv } from './account';
 import { endSessions } from './login';
-import { notifyRequest, type MailEnv } from './notify';
+import type { MailEnv } from './notify';
+import { queueMail, deliverMail } from './outbox';
 
 export type MembersEnv = AccountEnv & MailEnv & { OWNER_EMAILS?: string; AUTO_APPROVE?: string };
 export type Standing = 'owner' | 'member' | 'none';
@@ -37,12 +38,14 @@ export async function log(env: MembersEnv, email: string, action: string, by: st
 
 /** Let someone in: member row, request closed, log line. */
 export async function admit(env: MembersEnv, email: string, via: 'auto' | 'owner' | 'seed', by: string | null) {
-  const now = Date.now();
+  const now = Date.now(), mailId='approved:'+crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) VALUES (?1, 'approved', ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET status = 'approved', via = CASE WHEN members.via = 'auto' THEN 'auto' ELSE excluded.via END, by_email = excluded.by_email, at = excluded.at").bind(email, via, by, now),
     env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE email = ?1 AND status = 'pending'").bind(email, now),
     env.DB.prepare('INSERT INTO access_log (email, action, by_email, at) VALUES (?1, ?2, ?3, ?4)').bind(email, via === 'auto' ? 'auto-approved' : 'approved', by, now),
+    ...(via==='owner'?[queueMail(env,mailId,'approved',email,now)]:[]),
   ]);
+  if(via==='owner')await deliverMail(env,mailId).catch(()=>{});
   forget(email);
 }
 
@@ -65,34 +68,31 @@ export async function autoUsed(env: MembersEnv) {
  */
 export async function onFirstLogin(env: MembersEnv, email: string, origin: string, wait?: (p: Promise<unknown>) => void, req?: Request): Promise<'member' | 'waiting'> {
   const limit = autoLimit(env, req);
-  const now = Date.now();
+  const now = Date.now(), joinedId='joined:'+crypto.randomUUID();
   // The quota check and insertion are one statement. A D1 batch is transactional,
   // so simultaneous logins cannot reserve the same remaining spot.
   const [insert] = await env.DB.batch([
     env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) SELECT ?1, 'approved', 'auto', NULL, ?2 WHERE (SELECT COUNT(*) FROM members WHERE via = 'auto') < ?3 ON CONFLICT(email) DO NOTHING").bind(email, now, limit),
     env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) SELECT ?1, 'auto-approved', NULL, ?2 WHERE changes() = 1").bind(email, now),
+    queueMail(env,joinedId,'joined',email,now,'changes()=1'),
     env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE email = ?1 AND status = 'pending' AND EXISTS (SELECT 1 FROM members WHERE email = ?1 AND status = 'approved')").bind(email, now),
   ]);
   forget(email);
   if (insert.meta.changes === 1) {
-    const used = await autoUsed(env);
-    const p = notifyRequest(env, { email, name: '', note: `Approved automatically (${used} of ${limit} automatic places used).`, at: Date.now() }, origin, 'joined').catch(() => {});
+    const p = deliverMail(env,joinedId).catch(() => {});
     wait ? wait(p) : await p;
     return 'member';
   }
   // Another request or an owner may already have approved this person.
   const approved = await env.DB.prepare("SELECT 1 FROM members WHERE email = ?1 AND status = 'approved'").bind(email).first();
   if (approved) return 'member';
-  const open = await env.DB.prepare("SELECT 1 AS o FROM access_requests WHERE email = ?1 AND status = 'pending'").bind(email).first();
-  if (!open) {
-    const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO access_requests (id, email, name, note, ip_hash, created_at) VALUES (?1, ?2, '', ?3, 'login', ?4)").bind(crypto.randomUUID(), email, 'Logged in and is waiting for approval.', now),
-      env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) VALUES (?1, 'requested', NULL, ?2)").bind(email, now),
-    ]);
-    const p = notifyRequest(env, { email, name: '', note: 'Logged in and is waiting for your approval.', at: now }, origin).catch(() => {});
-    wait ? wait(p) : await p;
-  }
+  const reqId=crypto.randomUUID(), mailId='request:'+reqId;
+  const [request]=await env.DB.batch([
+    env.DB.prepare("INSERT INTO access_requests(id,email,name,note,ip_hash,created_at) SELECT ?1,?2,'','Logged in and is waiting for approval.','login',?3 WHERE NOT EXISTS(SELECT 1 FROM access_requests WHERE email=?2 AND status='pending') AND NOT EXISTS(SELECT 1 FROM members WHERE email=?2 AND status='approved')").bind(reqId,email,now),
+    env.DB.prepare("INSERT INTO access_log(email,action,by_email,at) SELECT ?1,'requested',NULL,?2 WHERE changes()=1").bind(email,now),
+    queueMail(env,mailId,'request',email,now,'changes()=1'),
+  ]);
+  if(request.meta.changes===1){const p=deliverMail(env,mailId).catch(()=>{});wait?wait(p):await p;}
   return 'waiting';
 }
 

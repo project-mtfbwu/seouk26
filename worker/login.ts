@@ -127,24 +127,29 @@ loginRoutes.post('/start', async (c) => {
   const sentAt = (last.results[0] as { sent_at?: number } | undefined)?.sent_at ?? 0;
   if (now - sentAt < RESEND_MS) return c.json({ error: 'A code is on its way. Wait a few seconds before asking for another.', wait: Math.ceil((RESEND_MS - (now - sentAt)) / 1000) }, 429);
   if (((byEmail.results[0] as { n: number }).n) >= PER_EMAIL_HOUR || ((byIp.results[0] as { n: number }).n) >= PER_IP_HOUR) return c.json({ error: 'Too many codes asked for. Try again in an hour.' }, 429);
-  const code = newCode();
+  const code = newCode(), deliveryId=crypto.randomUUID();
   await c.env.DB.batch([
     c.env.DB.prepare('INSERT INTO login_codes (email, code_hash, expires_at, tries, sent_at) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0, sent_at = excluded.sent_at')
       .bind(email, codeHash(c.env, email, code), now + CODE_MS, now),
     c.env.DB.prepare('INSERT INTO login_sends (email, ip_hash, at) VALUES (?1, ?2, ?3)').bind(email, ip, now),
     c.env.DB.prepare('DELETE FROM login_sends WHERE at < ?1').bind(now - 864e5),
+    c.env.DB.prepare("INSERT INTO otp_delivery(id,email,status,created_at,updated_at) VALUES(?1,?2,'attempting',?3,?3)").bind(deliveryId,email,now),
+    c.env.DB.prepare('DELETE FROM otp_delivery WHERE created_at<?1').bind(now-30*864e5),
   ]);
-  if (c.env.ACCESS_DEV === '1' && !c.env.MAILER) return c.json({ ok: true, devCode: code }); // local tests only: no mail service
-  if (!c.env.MAILER) return c.json({ error: 'E-mail isn’t set up yet.' }, 503);
+  const record=async(status:string,error:string|null=null)=>{await c.env.DB.prepare('UPDATE otp_delivery SET status=?2,error_code=?3,updated_at=?4 WHERE id=?1').bind(deliveryId,status,error,Date.now()).run();};
+  if (c.env.ACCESS_DEV === '1' && !c.env.MAILER) {await record('local-test');return c.json({ ok: true, devCode: code });}
+  if (!c.env.MAILER) {await record('failed','MAILER_OFF');return c.json({ error: 'E-mail isn’t set up yet.' }, 503);}
   const m = codeMail(code);
   try {
     await c.env.MAILER.send({ to: email, from: { email: c.env.NOTIFY_FROM || 'hey@seouk26.com', name: 'seouk26' }, subject: m.subject, text: m.text, html: m.html });
   } catch (e) {
     console.error('login code mail failed', (e as { code?: string }).code ?? (e as Error).message);
-    await c.env.DB.prepare('DELETE FROM login_codes WHERE email = ?1').bind(email).run();
+    await c.env.DB.prepare('DELETE FROM login_codes WHERE email = ?1 AND code_hash=?2').bind(email,codeHash(c.env,email,code)).run();
     const why = String((e as { code?: string }).code ?? '').replace(/[^A-Z_]/g, '').slice(0, 40); // e.g. E_SENDER_DOMAIN_NOT_AVAILABLE
+    await record('failed',why||'SEND_FAILED');
     return c.json({ error: 'We couldn’t send the code. Try again in a minute.', why }, 502);
   }
+  await record('accepted');
   return c.json({ ok: true, ...(c.env.ACCESS_DEV === '1' ? { devCode: code } : {}) });
 });
 

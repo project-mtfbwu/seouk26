@@ -8,7 +8,7 @@ import type { AccountEnv } from '../worker/account';
 
 function fixture() {
  const sql=new DatabaseSync(':memory:');
- for(const name of ['0004_accounts.sql','0006_passkey_lock.sql','0007_access_requests.sql','0008_members.sql','0009_login.sql','0010_recovery.sql'])sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+ for(const name of ['0004_accounts.sql','0006_passkey_lock.sql','0007_access_requests.sql','0008_members.sql','0009_login.sql','0010_recovery.sql','0011_mail_outbox.sql'])sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
  function prepare(statement:string,args:any[]=[]):any {
   return {bind:(...values:any[])=>prepare(statement,values),first:async()=>sql.prepare(statement).get(...args)??null,all:async()=>({results:sql.prepare(statement).all(...args)}),run:async()=>({meta:{changes:Number(sql.prepare(statement).run(...args).changes)}}),exec:()=>/^SELECT/i.test(statement)?{results:sql.prepare(statement).all(...args)}:{results:[],meta:{changes:Number(sql.prepare(statement).run(...args).changes)}}};
  }
@@ -83,5 +83,22 @@ describe('admin access overview',()=>{
   expect(j.requests.length).toBe(1);expect(j.history.length).toBe(3);expect(j.totals).toEqual({requested:3,pending:1,approved:1,signedIn:1,removed:0});
   const denied=await requestOwner.request('/',{headers:{cookie:f.userCookie}},f.env);
   expect([404,200]).toContain(denied.status);expect(await denied.json()).not.toHaveProperty('totals');
+ });
+});
+
+describe('OTP notification tracking',()=>{
+ it('tracks acceptance without storing the code or its text',async()=>{
+  const f=fixture();
+  const r=await loginRoutes.request('/start',{method:'POST',headers:{'x-seouk26':'1','content-type':'application/json'},body:JSON.stringify({email:f.user})},f.env);
+  expect(r.status).toBe(200);
+  expect(f.sql.prepare('SELECT email,status,error_code FROM otp_delivery').get()).toEqual({email:f.user,status:'accepted',error_code:null});
+  expect(Object.keys(f.sql.prepare('SELECT * FROM otp_delivery').get()!)).not.toContain('code');
+ });
+ it('tracks a failed OTP without leaving a usable code',async()=>{
+  const f=fixture();f.env.MAILER={send:async()=>{throw Object.assign(new Error('not sent'),{code:'E_TEST'});}};
+  const r=await loginRoutes.request('/start',{method:'POST',headers:{'x-seouk26':'1','content-type':'application/json'},body:JSON.stringify({email:f.user})},f.env);
+  expect(r.status).toBe(502);
+  expect(f.sql.prepare('SELECT status,error_code FROM otp_delivery').get()).toEqual({status:'failed',error_code:'E_TEST'});
+  expect(f.sql.prepare('SELECT count(*) n FROM login_codes').get()).toEqual({n:0});
  });
 });
