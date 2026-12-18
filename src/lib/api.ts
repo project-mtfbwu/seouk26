@@ -28,13 +28,13 @@ async function signed(keys: Keys, method: string, path: string, body?: Uint8Arra
 }
 
 export const api = {
-  async pull(keys: Keys, since: number) {
-    const res = await signed(keys, 'GET', `/api/notes?since=${since}`);
-    return res.json() as Promise<{ notes: Row[]; now: number }>;
+  async pull(keys: Keys, since: number, afterId?:string) {
+    const res = await signed(keys, 'GET', `/api/notes?since=${since}${afterId!==undefined?'&after_id='+encodeURIComponent(afterId):''}`);
+    return res.json() as Promise<{ notes: Row[]; now: number; next_cursor?: {seq:number;id:string}; has_more?:boolean }>;
   },
   async push(keys: Keys, rows: Row[]) {
     const body = utf8ToBytes(JSON.stringify({ notes: rows.map(({ server_seq: _s, ...r }) => r) }));
-    return (await signed(keys, 'POST', '/api/notes', body)).json() as Promise<{ server_seq: number }>;
+    return (await signed(keys, 'POST', '/api/notes', body)).json() as Promise<{ server_seq: number; accepted?:string[] }>;
   },
   async putBlob(keys: Keys, id: string, data: Uint8Array) {
     await signed(keys, 'PUT', `/api/blobs/${id}`, new Blob([data as BlobPart]));
