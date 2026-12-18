@@ -30,12 +30,12 @@ requestPublic.post('/', async (c) => {
   if (clean(b.website, 200)) return c.json({ ok: true }); // honeypot: bots fill every field
   const email = clean(b.email, 254).toLowerCase();
   if (!EMAIL.test(email)) return c.json({ error: 'Please enter a valid e-mail.' }, 400);
-  // already in, or automatic places left: nothing to wait for, just log in with this e-mail
+  // Existing members can log in directly. New applicants must be recorded even when eligible.
   const st = await standing(c.env, email);
   const anyoneCanLogIn = c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1';
   if (st !== 'none' && anyoneCanLogIn) return c.json({ ok: true, open: true });
   const removed = await c.env.DB.prepare("SELECT 1 AS r FROM members WHERE email = ?1 AND status = 'removed'").bind(email).first();
-  if (anyoneCanLogIn && !removed && (await autoUsed(c.env)) < autoLimit(c.env, c.req.raw)) return c.json({ ok: true, open: true });
+  const eligible = anyoneCanLogIn && !removed && (await autoUsed(c.env)) < autoLimit(c.env, c.req.raw);
   const name = clean(b.name, 80), note = clean(b.note, 500), now = Date.now();
   const secret = c.env.ACCOUNT_SECRET ?? 'dev';
   const ip = bytesToHex(hmac(sha256, utf8ToBytes(secret), utf8ToBytes(`seouk26/request-ip|${c.req.header('cf-connecting-ip') ?? 'local'}`))).slice(0, 32);
@@ -45,8 +45,8 @@ requestPublic.post('/', async (c) => {
     c.env.DB.prepare("SELECT COUNT(*) AS n FROM access_requests WHERE status = 'pending'"),
     c.env.DB.prepare("SELECT id FROM access_requests WHERE email = ?1 AND status = 'pending'").bind(email),
   ]);
+  if (dup.results.length) return c.json({ ok: true, open: eligible }); // retry without a second request or alert
   if (((mine.results[0] as { n: number }).n) >= 3) return c.json({ error: 'Too many requests today. Try again tomorrow.' }, 429);
-  if (dup.results.length) return c.json({ ok: true }); // already asked: same answer, no duplicate
   if (((open.results[0] as { n: number }).n) >= 500) return c.json({ error: 'Requests are closed for now. Try again later.' }, 503);
   await c.env.DB.prepare('INSERT INTO access_requests (id, email, name, note, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
     .bind(crypto.randomUUID(), email, name, note, ip, now).run();
@@ -54,7 +54,7 @@ requestPublic.post('/', async (c) => {
   // tell the owner by e-mail, after answering (a mail problem never blocks the request)
   const mail = notifyRequest(c.env, { email, name, note, at: now }, new URL(c.req.url).origin).catch(() => 'failed');
   try { c.executionCtx.waitUntil(mail); } catch { await mail; }
-  return c.json({ ok: true });
+  return c.json({ ok: true, open: eligible });
 });
 
 /** Mounted at /api/requests: the owner only (by the signed-in e-mail). */
