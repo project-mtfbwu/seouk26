@@ -99,9 +99,12 @@ export function shareOwnerRoutes() {
     await c.env.MEDIA.put(isImage ? imageKey(id) : mediaKey(id, n), c.req.raw.body!, {
       httpMetadata: { contentType: isImage ? 'image/jpeg' : 'application/octet-stream' },
     });
-    await (isImage
+    try {
+      const updated=await (isImage
       ? c.env.DB.prepare('UPDATE shares SET has_image = 1 WHERE id = ?1').bind(id)
       : c.env.DB.prepare('UPDATE shares SET media_size = media_size + ?2 WHERE id = ?1').bind(id, size)).run();
+      if(!updated.meta.changes){await c.env.MEDIA.delete(isImage?imageKey(id):mediaKey(id,n));return c.json({error:'Share removed'},410);}
+    }catch(e){if(await c.env.DB.prepare('SELECT 1 FROM deleted_vaults WHERE pubkey=?1').bind(pubkey).first()){await c.env.MEDIA.delete(isImage?imageKey(id):mediaKey(id,n));return c.json({error:'Journal deleted'},410);}throw e;}
     return c.json({ ok: true });
   });
 
