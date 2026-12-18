@@ -293,9 +293,9 @@ const HOW: Record<How, { icon: React.ReactNode; label: string }> = {
 };
 const CASES: Case[] = [
   { id: 'founder', icon: <Briefcase />, who: 'The founder',
-    pain: 'So much happens that last week is a blur. And there’s nobody you can be fully honest with.',
-    want: 'Walk into Monday knowing exactly what you did, and feel in control.',
-    helps: ['Your week, written for you: Ask turns a week of voice notes into a summary for stand-ups and investor updates.', 'A place to vent that stays private, so you show up calm for your team.', 'Patterns you’d miss: which days drain you, and what actually moved things forward.'],
+    pain: 'You finish a packed week, but when someone asks what actually moved the business forward, you struggle to remember.',
+    want: 'Walk into Monday knowing what you achieved, what went wrong, and what deserves your attention next.',
+    helps: ['Talk through meetings, decisions and setbacks as they happen. No end-of-day report to write.', 'Ask AI what you accomplished this week. Get a recap based on your own entries, with links back to the details.', 'Turn the loose ends into dated tasks and build a routine for reviewing your progress. Start Monday with a plan, not a blank page.'],
     secret: 'Your doubts and plans aren’t for your team or investors.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Office today. Two or three meetings, then a catch-up with my developer. If it’s calm, Avengers tonight.' },
@@ -303,9 +303,9 @@ const CASES: Case[] = [
       { when: 'Evening', how: 'voice', say: 'Plan fell apart: bugs all day. Left after half an hour and went out to recharge. Best call I made. Happy today.' },
     ], ask: 'What did I do this week?', asks: ['What did I get done this week, for Monday’s stand-up?', 'Which days drained me this month, and why?'], clip: 'voice', clipLabel: 'Recording a quick voice note' },
   { id: 'd2c', icon: <Store />, who: 'The D2C founder or business owner',
-    pain: 'Orders, ads, suppliers, cash, team. Dashboards show the numbers, but not why you made each call.',
-    want: 'Know what really moved sales, and keep a cool head on bad days.',
-    helps: ['A 30-second voice note a day becomes a record of every ad, price and supplier decision.', 'Ask “what did I try for ads this month, and what worked?” instead of digging through chats.', 'Follow-ups as tasks with dates: “call supplier Friday 11am” is one line.', 'Margins, cash worries and team problems stay private.'],
+    pain: 'You know sales dipped, but the reasons are scattered across chats, calls and your memory. Follow-ups slip through the cracks.',
+    want: 'Stay on top of decisions, learn from experiments and stop carrying your entire business in your head.',
+    helps: ['Record a quick update after a supplier call or ad test, including what you tried and the results you saw.', 'Ask AI to compare the experiments you logged this month. Recall why you changed direction without scrolling through old chats.', 'Save the next supplier call as a task and stack a daily sales-review habit. Your observations become a plan you can follow.'],
     secret: 'Your margins and worries aren’t for staff, suppliers or rivals.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Sales dipped yesterday. Testing the new ad today, and chasing the packaging supplier.' },
@@ -313,9 +313,9 @@ const CASES: Case[] = [
       { when: 'Evening', how: 'video', say: '15 seconds of the new product shoot. Looks premium.' },
     ], ask: 'What did I try for ads this month, and what worked?', asks: ['What did I try for ads this month, and what worked?', 'How did this month compare with last month?'], clip: 'tasks', clipLabel: 'Adding tasks with dates in one line' },
   { id: 'maker', icon: <Code />, who: 'The developer building an app',
-    pain: 'You ship every day, then can’t say what changed or why you decided it.',
-    want: 'Remember why you built it the way you did.',
-    helps: ['A build log without writing docs: quick videos and notes, already in date order.', 'Find any decision later: search, or ask “why did I change the login?”', 'Proof of progress on slow weeks, and a streak card to share if you build in public.'],
+    pain: 'You fix bugs and ship features all week. A month later, you can remember the code but not the reasoning behind it.',
+    want: 'See how far you’ve come, remember your decisions and pick up where you left off.',
+    helps: ['Film a working feature, talk through a bug or jot down the next idea. Each update becomes part of your build journal.', 'Ask AI why you changed the login screen or what you shipped last month. Revisit the entries behind the answer.', 'Keep your next fixes in a checklist and review your progress each week. Slow days no longer erase your sense of momentum.'],
     secret: 'Half-built ideas and dead ends stay yours.',
     day: [
       { when: 'Morning', how: 'text', say: 'Today: fix the login bug, then the share card.' },
@@ -323,9 +323,9 @@ const CASES: Case[] = [
       { when: 'Night', how: 'voice', say: 'Login bug was a time zone thing. Shipped. Tired but proud.' },
     ], ask: 'What did I ship this month?', asks: ['What did I ship this month?', 'Why did I change the login screen?'], clip: 'video', clipLabel: 'Recording a short video log' },
   { id: 'artist', icon: <Palette />, who: 'The artist',
-    pain: 'Ideas show up on a walk or in a queue, and they’re gone by the time you sit down.',
-    want: 'Never lose an idea, and see your work grow.',
-    helps: ['Catch an idea in seconds, wherever you are: say it or film it.', 'Look back over a month of sketches and notes and see how your style changed.', 'Share a good day when you’re ready. Everything else stays yours.'],
+    pain: 'Your best ideas arrive when you’re away from your desk. By the time you sit down to create, half of them are gone.',
+    want: 'Keep your inspiration alive and turn more of your ideas into finished work.',
+    helps: ['Say the idea, film the light or write a quick note before the moment passes. Keep the unfinished work, too.', 'Ask AI what ideas you captured this week, then revisit the recordings or notes that sparked them.', 'Make a checklist for the next shoot, sketch or design session. When you sit down to create, you already have somewhere to start.'],
     secret: 'Unfinished work and doubts aren’t for an audience.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Want to paint the market at sunrise. The orange on the stalls.' },
@@ -333,9 +333,9 @@ const CASES: Case[] = [
       { when: 'Evening', how: 'text', say: 'Sketch didn’t work. Trying a wider frame tomorrow.' },
     ], ask: 'What ideas did I have this week?', asks: ['What ideas did I have this week?', 'How has my work changed since last month?'], clip: 'share', clipLabel: 'Making a share card' },
   { id: 'prep', icon: <Target />, who: 'Preparing for something',
-    pain: 'An interview, an exam, a talk. Big goals feel huge; you start strong, then drop off.',
-    want: 'Show up every day, even a little, and walk in ready.',
-    helps: ['Small daily steps instead of one giant goal: tick and move on.', 'Hear your progress: play this week’s practice next to last month’s.', 'An honest streak: see the days you skipped and get back on track.'],
+    pain: 'You start preparing for an exam, interview or big presentation with enthusiasm. Then life gets busy and practice becomes hit-or-miss.',
+    want: 'Build a routine you can actually stick to and see evidence that you’re getting better.',
+    helps: ['Use HabitStack to break practice into small daily steps, with a minimum version for busy days.', 'Record your speaking practice or study reflections. Listen back to hear the progress you might not notice day to day.', 'Ask AI about your consistency and review your habit history. Know what to practice tomorrow instead of guessing where you stand.'],
     secret: 'Practice is messy. Nobody needs to see the bad takes.',
     day: [
       { when: 'Morning', how: 'text', say: '15 minutes of speaking practice before work. Ticked.' },
@@ -343,9 +343,9 @@ const CASES: Case[] = [
       { when: 'Evening', how: 'text', say: 'Skipped the mock test. Doing it first thing tomorrow.' },
     ], ask: 'How regular was I this week?', asks: ['How regular was I this week?', 'Am I doing better than last month?'], clip: 'habits', clipLabel: 'Ticking off habit steps' },
   { id: 'life', icon: <Sun />, who: 'Just living your life',
-    pain: 'Instagram and YouTube are public and a lot of work. Journal apps want long writing you never finish.',
-    want: 'Remember your life, not just the highlights you post.',
-    helps: ['A memory of ordinary days you would otherwise forget.', 'Notice your moods, and what makes the good days good.', 'Calmer nights: say it out loud, close the app, sleep.'],
+    pain: 'Another week goes by. You know you were busy, but can barely remember the little moments, conversations or promises that filled it.',
+    want: 'Remember the life you’re actually living, spot what matters to you and feel more organized every day.',
+    helps: ['Talk, film or type whenever something happens. Your day builds itself into a journal without a nightly writing ritual.', 'Ask AI what you did last weekend or what you wrote about on your happiest days. Revisit the ordinary moments you would have forgotten.', 'Keep shopping lists, reminders and daily habits alongside your memories. End the day knowing what happened and what comes next.'],
     secret: 'No likes, no followers, no posting. Just you.',
     day: [
       { when: 'Morning', how: 'voice', say: 'Slept badly. Coffee, then a slow start.' },
@@ -364,18 +364,18 @@ function WhoFor({ inside }: { inside: boolean | null }) {
     <>
       <section className="gd-two" aria-labelledby="two">
         <h1 id="two">Who it's for</h1>
-        <p><b>Like a vlog, but private.</b> When something happens, don't think. Pick up your phone and say what you're feeling, seeing or planning. That's it.</p>
-        <p>It's someone to talk to and vent to, any time of day. If it takes more than two steps, you won't do it, so nothing here does.</p>
-        <ul className="gd-chips" aria-label="Everything in two steps">
+        <p><b>Your life, in a journal you can talk to.</b> Ever reach the end of a busy day and wonder what you actually did? Ideas, memories and things you meant to do slip away when they live only in your head.</p>
+        <p>With seouk26, capture your day in voice notes, videos or text whenever something happens. Later, turn on AI and chat with your journal about what you did, learned or planned. Keep notes, tasks and HabitStack in the same place, so remembering your life helps you organize the next day.</p>
+        <ul className="gd-chips" aria-label="Ways to capture your day">
           <li><Mic aria-hidden /> Hold, talk, let go</li>
           <li><Type aria-hidden /> Type, Enter</li>
           <li><Video aria-hidden /> Tap camera, record</li>
         </ul>
         <ol className="gd-rhythm" aria-label="A day with seouk26">
-          <li><b>Morning</b><span>Say your plan</span></li>
-          <li><b>During the day</b><span>A quick update</span></li>
-          <li><b>Evening</b><span>What really happened</span></li>
-          <li><b>Later</b><span>Ask looks back for you</span></li>
+          <li><b>Morning</b><span>Set your plan</span></li>
+          <li><b>During the day</b><span>Capture moments as they happen</span></li>
+          <li><b>Evening</b><span>Reflect on your day</span></li>
+          <li><b>Later</b><span>Ask AI, recall and plan ahead</span></li>
         </ol>
       </section>
       {CASES.map((c) => (
@@ -408,7 +408,7 @@ function WhoFor({ inside }: { inside: boolean | null }) {
       ))}
       <section aria-labelledby="yours">
         <h2 id="yours">Not on the list?</h2>
-        <p>Students, parents, freelancers, planners, anyone learning something new: if you want to remember your days without posting them anywhere, it's for you.</p>
+        <p>Whether you’re a student, parent, freelancer or simply trying to get your days together, start with one update. Over time, it becomes a record you can return to, learn from and use to plan what’s next.</p>
         {inside ? <a className="btn-primary land-btn" href="/">Open my journal</a> : <a className="btn-primary land-btn" href="/#request">Request access</a>}
       </section>
     </>
