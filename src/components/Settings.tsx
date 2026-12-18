@@ -1,3 +1,4 @@
+import { BackupGroup } from './BackupGroup';
 import { RecoveryGroup } from './Recovery';
 import { logOut, useAccount } from '../lib/account';
 
@@ -35,6 +36,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
   const count = useStore((s) => s.notes.length);
   const sync = useStore((s) => s.sync);
   const last = useStore((s) => s.lastSyncedAt);
+  const syncError=useStore(s=>s.syncError);
   const canInstall = useCanInstall();
   const [u, setU] = useState<{ used: number; count: number; quota: number }>();
   const [reveal, setReveal] = useState(false);
@@ -70,7 +72,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
         <RecordingGroup />
         <AiGroup />
         <Group title="Sync" foot="Journal entries and recordings are encrypted on your device before sync. AI and optional share previews have separate privacy settings.">
-          <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? 'Sync failed' : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
+          <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? (syncError||'Sync failed') : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
         </Group>
@@ -80,6 +82,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           </Group>
         )}
         {acct?.signedIn && <RecoveryGroup />}
+        <BackupGroup />
         <Group title="Recovery phrase" foot="Your spare key. Save it safely. Email sign-in can restore journals with a sealed server recovery copy.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
@@ -94,8 +97,8 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<LogIn />} tone="gray" label="Open another journal" detail="With the recovery phrase from another device" onClick={() => void openVault(saved)} chevron />
         </Group>
         <Group>
-          <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"
-            onClick={() => { if (prompt('Type ERASE to delete everything on the server') === 'ERASE') void eraseAccount(); }} chevron />
+          <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Permanently deletes your linked account and journal; fresh email sign-in required"
+            onClick={() => { if (prompt('Permanently delete your linked journal, recordings, shares, account and login sessions? Other devices may retain offline copies. Type ERASE to confirm.') === 'ERASE') void eraseAccount().catch(e=>toast(e instanceof Error?e.message:'Deletion failed')); }} chevron />
         </Group>
         <p className="ios-foot">seouk26 — a.journal.loop · encrypted on device · email-assisted recovery</p>
       </div>

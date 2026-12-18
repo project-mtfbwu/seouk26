@@ -73,6 +73,17 @@ function keys(env: AccountEnv) {
   const secret = b64u(env.ACCOUNT_SECRET.replace(/=+$/, ''));
   return { id: (email: string) => bytesToHex(hmac(sha256, secret, utf8ToBytes(`seouk26/account-id|${email}`))), seal: hmac(sha256, secret, utf8ToBytes('seouk26/account-seal')) };
 }
+/** Resolve the currently linked journal without returning its phrase to a caller. */
+export async function linkedVault(env: AccountEnv,email:string):Promise<{id:string;pubkey:string;sealed:string;passkeys:string|null}|null>{
+  const k=keys(env),id=k.id(email);
+  const row=await env.DB.prepare('SELECT sealed,passkeys FROM accounts WHERE id=?1').bind(id).first<{sealed:string;passkeys:string|null}>();
+  if(!row)return null;
+  if(row.passkeys){const pubkey=(JSON.parse(row.passkeys) as {pub:string}).pub;return /^[0-9a-f]{64}$/.test(pubkey)?{id,pubkey,sealed:row.sealed,passkeys:row.passkeys}:null;}
+  if(!row.sealed)return null;
+  const raw=b64u(row.sealed.replace(/=+$/,''));
+  const phrase=new TextDecoder().decode(xchacha20poly1305(k.seal,raw.slice(0,24),utf8ToBytes(email)).decrypt(raw.slice(24)));
+  return {id,pubkey:(await deriveKeys(phrase)).pubkeyHex,sealed:row.sealed,passkeys:row.passkeys};
+}
 /** Metadata only: support must never read or return the recovery phrase. */
 export async function recoveryAvailable(env: AccountEnv, email: string) {
   const row = await env.DB.prepare('SELECT CASE WHEN sealed IS NOT NULL AND length(sealed) > 0 AND passkeys IS NULL THEN 1 ELSE 0 END AS available FROM accounts WHERE id = ?1')
@@ -115,6 +126,10 @@ accountRoutes.put('/', async (c) => {
   const locked = await c.env.DB.prepare('SELECT passkeys FROM accounts WHERE id = ?').bind(id0).first<{ passkeys: string | null }>();
   const phrase = (body.phrase ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!PHRASE.test(phrase)) return c.json({ error: 'bad phrase' }, 400);
+  let pubkey:string;try{pubkey=(await deriveKeys(phrase)).pubkeyHex;}catch{return c.json({error:'invalid phrase'},400);}
+  if(await c.env.DB.prepare('SELECT 1 FROM deleted_vaults WHERE pubkey=?1').bind(pubkey).first())return c.json({error:'This journal has been deleted.'},410);
+  const linked=await linkedVault(c.env,email);
+  if(linked && await c.env.DB.prepare('SELECT 1 FROM deleted_vaults WHERE pubkey=?1').bind(linked.pubkey).first())return c.json({error:'Account deletion in progress.'},409);
   if (locked?.passkeys) {
     // Passkey locks are retired: take the phrase back only from someone who proves they hold it.
     if (!body.unlock) return c.json({ error: 'locked' }, 423);
