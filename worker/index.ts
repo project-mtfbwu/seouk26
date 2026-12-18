@@ -1,3 +1,4 @@
+import { deleteLinkedAccount,deletedVault } from './deletion';
 import { drainMail } from './outbox';
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
@@ -39,7 +40,7 @@ app.route('/s', sharePublicRoutes());
 
 // Every other /api route needs a valid Ed25519 signature from the phrase-derived key.
 app.use('*', async (c, next) => {
-  if (c.req.path === '/api/health' || c.req.path === '/api/account' || c.req.path.startsWith('/api/login/') || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
+  if (c.req.path === '/api/health' || (c.req.path === '/api/account' && (c.req.method === 'GET' || c.req.method === 'PUT')) || c.req.path.startsWith('/api/login/') || c.req.path === '/api/request' || c.req.path.startsWith('/api/requests') || c.req.path.startsWith('/api/s/')) return next();
   // only people who've been let in may use the journal API (anyone can get a login code)
   const gate = await memberGate(c.req.raw, c.env);
   if (gate) return c.json({ error: gate.error }, gate.status);
@@ -50,6 +51,7 @@ app.use('*', async (c, next) => {
   }
   const auth = await verifyRequest(c.req.raw, isMediaUpload ? 'UNSIGNED-PAYLOAD' : body);
   if (!auth.ok) return c.json({ error: auth.reason }, 401);
+  if (!(c.req.method==='DELETE' && c.req.path==='/api/account') && await deletedVault(c.env,auth.pubkey)) return c.json({error:'This journal has been deleted or deletion is in progress.'},410);
   c.set('pubkey', auth.pubkey);
   c.set('body', body);
   await next();
@@ -120,8 +122,8 @@ app.put('/blobs/:id', async (c) => {
   await c.env.MEDIA.put(`${pubkey}/${id}`, c.req.raw.body!, {
     httpMetadata: { contentType: 'application/octet-stream' },
   });
-  await c.env.DB.prepare('INSERT INTO blobs (id, user_pubkey, size, created_at) VALUES (?1, ?2, ?3, ?4)')
-    .bind(id, pubkey, size, Date.now()).run();
+  try {await c.env.DB.prepare('INSERT INTO blobs (id, user_pubkey, size, created_at) VALUES (?1, ?2, ?3, ?4)').bind(id,pubkey,size,Date.now()).run();}
+  catch(e){if(await deletedVault(c.env,pubkey)){await c.env.MEDIA.delete(pubkey+'/'+id);return c.json({error:'Journal deleted'},410);}throw e;}
   return c.json({ ok: true });
 });
 
@@ -159,24 +161,12 @@ app.get('/usage', async (c) => {
   return c.json({ used: row?.used ?? 0, count: row?.count ?? 0, quota: Number(c.env.MEDIA_QUOTA_BYTES) });
 });
 
-/** Erase the account: every ciphertext row and media object owned by this key. */
-app.delete('/account', async (c) => {
-  const pubkey = c.get('pubkey');
-  await eraseShares(c.env, pubkey);
-  let cursor: string | undefined;
-  do {
-    const list = await c.env.MEDIA.list({ prefix: `${pubkey}/`, cursor });
-    if (list.objects.length) await c.env.MEDIA.delete(list.objects.map((o) => o.key));
-    cursor = list.truncated ? list.cursor : undefined;
-  } while (cursor);
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM notes WHERE user_pubkey = ?1').bind(pubkey),
-    c.env.DB.prepare('DELETE FROM blobs WHERE user_pubkey = ?1').bind(pubkey),
-    c.env.DB.prepare('DELETE FROM ai_usage WHERE user_pubkey = ?1').bind(pubkey),
-    c.env.DB.prepare('DELETE FROM push_subs WHERE user_pubkey = ?1').bind(pubkey),
-    c.env.DB.prepare('DELETE FROM push_times WHERE user_pubkey = ?1').bind(pubkey),
-  ]);
-  return c.json({ ok: true });
+/** Permanently erase only the currently linked journal after fresh OTP and signed proof. */
+app.delete('/account', async c=>{
+ const result=await deleteLinkedAccount(c.req.raw,c.env,c.get('pubkey'));
+ if(result.status!==200)return c.json({error:result.error},result.status);
+ c.header('set-cookie','sk_session=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0');
+ return c.json({ok:true});
 });
 
 app.onError((err, c) => {
