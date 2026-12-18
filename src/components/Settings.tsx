@@ -94,8 +94,8 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<LogIn />} tone="gray" label="Open another journal" detail="With the recovery phrase from another device" onClick={() => void openVault(saved)} chevron />
         </Group>
         <Group>
-          <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"
-            onClick={() => { if (prompt('Type ERASE to delete everything on the server') === 'ERASE') void eraseAccount(); }} chevron />
+          <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Permanently deletes your linked account and journal; fresh email sign-in required"
+            onClick={() => { if (prompt('Permanently delete your linked journal, recordings, shares, account and login sessions? Other devices may retain offline copies. Type ERASE to confirm.') === 'ERASE') void eraseAccount().catch(e=>toast(e instanceof Error?e.message:'Deletion failed')); }} chevron />
         </Group>
         <p className="ios-foot">seouk26 — a.journal.loop · encrypted on device · email-assisted recovery</p>
       </div>
