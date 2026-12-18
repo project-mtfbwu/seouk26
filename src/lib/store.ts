@@ -332,13 +332,14 @@ export async function removeMedia(blobId: string) {
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running: Promise<void> | null = null;
 let restoring=false;
+let deleting = false;
 export function scheduleSync(delay = 800) {
   clearTimeout(timer);
   timer = setTimeout(() => void syncNow(), delay);
 }
 
 export function syncNow(): Promise<void> {
-  if (!state.keys||restoring) return Promise.resolve();
+  if (!state.keys||restoring||deleting) return Promise.resolve();
   if (running) return running.then(() => syncNow());
   running = doSync().finally(() => { running = null; });
   return running;
@@ -434,9 +435,24 @@ if (typeof window !== 'undefined') {
 export const getState = () => state;
 export const usage = () => api.usage(state.keys!);
 export async function eraseAccount() {
-  await api.deleteAccount(state.keys!);
-  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('cursor-v2'),idb); await del(k('vec'), idb);
-  lock();
+  if(deleting || restoring || !state.keys)return;
+  const own=state.keys, prefix=own.pubkeyHex.slice(0,16)+':';
+  deleting=true;clearTimeout(timer);
+  try{
+    if(running)await running;
+    if(state.keys?.pubkeyHex!==own.pubkeyHex)throw new Error('Journal changed; try again.');
+    await api.deleteAccount(own);
+    if(persistTimer){clearTimeout(persistTimer);persistTimer=undefined;}
+    lock();
+    const existing=await idbKeys(idb);
+    await Promise.all(existing.filter(key=>typeof key==='string' && (key.startsWith(prefix)||key===PHRASE_KEY)).map(key=>del(key,idb)));
+    for(const key of Object.keys(localStorage)){if(key.includes(own.pubkeyHex)||key.includes(own.pubkeyHex.slice(0,16)))localStorage.removeItem(key);}
+    localStorage.removeItem('sk:recent-searches');
+    await del('labels',createStore('seouk26-push','kv')).catch(()=>undefined);
+    const reg=await navigator.serviceWorker?.getRegistration();
+    await (await reg?.pushManager.getSubscription())?.unsubscribe().catch(()=>undefined);
+    location.href='/';
+  }finally{deleting=false;}
 }
 
 /** Export the entire authenticated local snapshot after a successful sync. Offline/partial copies require explicit consent. */
@@ -461,7 +477,7 @@ export async function exportJournalBackup(allowLocal=false){
  return {file,rows:snapshot.filter(r=>!r.deleted).length,media:media.size};
 }
 export async function restoreJournalBackup(file:Blob,confirmRestore:(summary:{rows:number;media:number;conflicts:number})=>boolean){
- if(!state.keys||restoring)throw Error('Open your journal first.');
+ if(!state.keys||restoring||deleting)throw Error('Open your journal first.');
  const own=state.keys,gen=unlockGen;
  const data=await decodeArchive(file,own); // authenticate everything before any write
  if(gen!==unlockGen)throw Error('Journal changed. Try again.');
