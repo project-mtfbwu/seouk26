@@ -222,7 +222,7 @@ function Encryption101() {
   return (
     <section aria-labelledby="enc">
       <h2 id="enc">Encryption 101</h2>
-      <p>Encryption turns your words into scrambled letters that only your key can turn back. Think of a locked box: the server keeps the box; you keep the key.</p>
+      <p>Encryption turns your words into scrambled letters that require your journal key to open. Your device encrypts entries before sync; email-assisted recovery separately keeps a sealed copy of your key on the server.</p>
       <Clip square name="encryption" label="Explainer: your phone scrambles an entry with your key, the server stores only the scramble, someone else can't open it, and your other phone opens it with your key" />
 
       <h3 className="gd-h3">Why it matters</h3>
@@ -235,7 +235,7 @@ function Encryption101() {
         <li><b>Your key</b><p>When you start, your phone makes a secret key from 12 random words: your recovery phrase.</p></li>
         <li><b>Locked on your phone</b><p>Every entry, voice note and video is scrambled before it leaves your phone.</p></li>
         <li><b>A seal on every box</b><p>Each scramble carries a seal. Change one bit and it won’t open.</p></li>
-        <li><b>Opened only on your phones</b><p>Your phones unscramble with your key. Nobody else has it.</p></li>
+        <li><b>Opened on your devices</b><p>Your devices use your key to read your journal. Email-assisted recovery lets you regain that key when signing in on a new device.</p></li>
       </ol>
 
       <h3 className="gd-h3">Your key, in 15 seconds</h3>
@@ -262,9 +262,9 @@ function Encryption101() {
         <div role="row"><span role="cell">You, logged in</span><span role="cell" className="yes"><Eye aria-hidden /> Yes</span></div>
         <div role="row"><span role="cell">Other people using seouk26</span><span role="cell" className="no"><EyeOff aria-hidden /> No</span></div>
         <div role="row"><span role="cell">The database and storage</span><span role="cell" className="no"><EyeOff aria-hidden /> Scramble only</span></div>
-        <div role="row"><span role="cell">AI features you turn on</span><span role="cell">Only the item being worked on, not kept</span></div>
+        <div role="row"><span role="cell">AI features you turn on</span><span role="cell">Selected text or audio sent for AI processing when enabled</span></div>
       </div>
-      <p className="land-small">To let your e-mail code open your journal on a new phone, the server keeps a sealed copy of your key. The owner of seouk26 doesn’t open journals.</p>
+      <p className="land-small">For email-assisted recovery, the server keeps a sealed copy of your journal key. Someone with both the server recovery secret and the database could unlock that copy. This is not zero-knowledge encryption. The recovery secret is kept server-side; routine support does not need to read your entries.</p>
 
       <details className="gd-src">
         <summary>The science behind it</summary>
@@ -600,7 +600,7 @@ function AskGuide({ inside }: { inside: boolean | null }) {
       <section aria-labelledby="ask-flow">
         <h2 id="ask-flow">What happens when you ask</h2>
         <Flow nodes={ASK_FLOW} label="What happens when you ask" ms={2000} />
-        <p className="land-small"><Lock aria-hidden /> Ask is off until you turn it on. Then only the few entries that match your question are sent to AI on Cloudflare, just for that answer.</p>
+        <p className="land-small"><Lock aria-hidden /> Ask is off until you turn it on. Then selected entries may be sent to Cloudflare Workers AI for answers and automatic summaries. Other AI features may send your recordings or text for processing.</p>
       </section>
 
       <section aria-labelledby="ask-who">
@@ -637,7 +637,7 @@ const GET_IN: Node[] = [
 const PRIVATE: Node[] = [
   { icon: <Smartphone />, title: 'You write', text: 'On your phone' },
   { icon: <KeyRound />, title: 'Phone scrambles it', text: 'With your own key' },
-  { icon: <Cloud />, title: 'Server keeps the scramble', text: 'It can’t read it' },
+  { icon: <Cloud />, title: 'Server keeps the scramble', text: 'Encrypted content at rest' },
   { icon: <ShieldCheck />, title: 'Your phones unscramble', text: 'Only with your key' },
 ];
 
@@ -682,7 +682,7 @@ export function Guide() {
         <div>
           <h1>What is seouk26?</h1>
           <p>A private journal for your phone. Talk, record or write about your day, plan tasks and build habits.</p>
-          <p className="land-small"><Lock aria-hidden /> Only you can read your entries.</p>
+          <p className="land-small"><Lock aria-hidden /> Encrypted on your device, with email-assisted recovery.</p>
         </div>
         <Clip name="voice" label="A voice note being recorded in the journal" />
       </section>
