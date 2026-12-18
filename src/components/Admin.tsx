@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ShieldCheck, UserPlus } from 'lucide-react';
 import { addMember, useAccount } from '../lib/account';
 import { toast } from '../lib/ui';
+import { RecoveryGroup } from './Recovery';
 import { Header } from './Header';
 import { RequestsGroup, refreshRequests } from './Requests';
 
@@ -35,9 +36,10 @@ export function AdminView() {
             <input id="adm-email" type="email" inputMode="email" autoComplete="off" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             <button className="btn-primary" disabled={busy || !email.trim()}><UserPlus aria-hidden /> Add</button>
           </form>
-          <p>They log in with this e-mail and get their own empty journal. You can't read it.</p>
+          <p>They log in with this e-mail and get their own empty journal. No journal content or recovery phrases are shown here.</p>
         </div>
         <RequestsGroup />
+        <RecoveryGroup admin />
         <p className="adm-foot"><ShieldCheck aria-hidden /> Approving and removing happen here. No Cloudflare needed.</p>
       </div>
     </section>

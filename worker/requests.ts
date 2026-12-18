@@ -71,12 +71,14 @@ requestOwner.use('*', async (c, next) => {
   c.header('cache-control', 'no-store');
 });
 requestOwner.get('/', async (c) => {
-  const [req, mem, lg] = await c.env.DB.batch([
+  const [req, mem, lg, totals, history] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT id, email, name, note, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 200"),
     c.env.DB.prepare('SELECT email, status, via, by_email, at FROM members ORDER BY at DESC LIMIT 500'),
     c.env.DB.prepare('SELECT email, action, by_email, at FROM access_log ORDER BY at DESC, id DESC LIMIT 100'),
+    c.env.DB.prepare("SELECT (SELECT COUNT(*) FROM access_requests) AS requested, (SELECT COUNT(*) FROM access_requests WHERE status='pending') AS pending, (SELECT COUNT(*) FROM members WHERE status='approved') AS approved, (SELECT COUNT(DISTINCT s.email) FROM sessions s JOIN members m ON m.email=s.email WHERE m.status='approved' AND s.expires_at > ?1) AS signedIn, (SELECT COUNT(*) FROM members WHERE status='removed') AS removed").bind(Date.now()),
+    c.env.DB.prepare("SELECT id,email,name,status,created_at,decided_at FROM access_requests ORDER BY created_at DESC LIMIT 200"),
   ]);
-  return c.json({ requests: req.results, members: mem.results, log: lg.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1' });
+  return c.json({ requests: req.results, members: mem.results, log: lg.results, totals: totals.results[0], history: history.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1' });
 });
 requestOwner.post('/member/:email/remove', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).toLowerCase();

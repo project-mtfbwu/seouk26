@@ -36,8 +36,9 @@ const VIA: Record<string, string> = { auto: 'joined automatically', owner: 'appr
 export function RequestsGroup() {
   const s = useRequests();
   const [busy, setBusy] = useState('');
+  const [filter, setFilter] = useState('');
   useEffect(() => { void refresh(); }, []);
-  if (!s) return null;
+  if (!s) return <div className="ios-group"><h3>Access overview</h3><p>Could not load access information. <button className="btn-ghost" onClick={()=>void refresh()}>Retry</button></p></div>;
   const act = async (r: AccessRequest, a: 'approve' | 'dismiss') => {
     setBusy(r.id);
     try {
@@ -63,6 +64,13 @@ export function RequestsGroup() {
   };
   const left = Math.max(0, s.auto.limit - s.auto.used);
   return (<>
+    {s.totals && <div className="ios-group"><h3>Access overview</h3><div className="ios-card">
+      <div className="req-row"><div className="req-who"><b>{s.totals.requested} requests · {s.totals.pending} waiting</b><small>{s.totals.approved} approved · {s.totals.signedIn} with active app sessions · {s.totals.removed} removed</small><small>{left} automatic places remaining</small></div><button className="btn-ghost" onClick={()=>void refresh()}>Refresh</button></div>
+    </div><p>Active app sessions are not a count of people who have written in their journals.</p></div>}
+    <div className="ios-group"><h3>Request history</h3><div className="ios-card">
+    <div className="req-row"><input type="search" aria-label="Search request history" placeholder="Search email or status" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
+    {(s.history??[]).filter(r=>(r.email+' '+r.status+' '+r.name).toLowerCase().includes(filter.toLowerCase())).map(r=><div className="req-row" key={r.id}><div className="req-who"><b>{r.email}</b><small>{r.status} · {when(r.created_at)}{r.decided_at?' · decided '+when(r.decided_at):''}</small></div></div>)}
+    </div><p>Latest 200 requests, including completed requests.</p></div>
     <div className="ios-group">
       <h3>Access requests</h3>
       <div className="ios-card">

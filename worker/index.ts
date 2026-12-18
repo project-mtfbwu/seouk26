@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { verifyRequest } from './auth';
 import { memberGate } from './members';
+import { recoveryRoutes } from './recovery';
 import { loginRoutes, type LoginEnv } from './login';
 import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
@@ -28,6 +29,7 @@ app.get('/health', (c) => c.json({ ok: true }));
 app.route('/account', accountRoutes);
 // seouk26.com login: e-mail → 6-digit code → session cookie.
 app.route('/login', loginRoutes);
+app.route('/recovery', recoveryRoutes);
 // The front page's access requests (public) and the owner's list (signed-in owner only).
 app.route('/request', requestPublic);
 app.route('/requests', requestOwner);
