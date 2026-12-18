@@ -38,3 +38,21 @@ To go back to an invite-only list: remove the **Everyone** rule from "seouk26 fr
 After that, the first 10 people get in by themselves, the rest wait for you, and you get an e-mail each time.
 
 The app enforces membership on its own. It was built and tested before this switch is turned on, so opening the login doesn't open the journals.
+
+## Login moved to seouk26.com (18 Dec 2026)
+
+seouk26.com no longer uses Cloudflare Access. The login is the app's own:
+
+- **Page:** `seouk26.com/login`. Type your e-mail, get a 6-digit code from `hey@seouk26.com`, type it in.
+- **Bot check:** Cloudflare Turnstile widget "seouk26 login", verified by the Worker. Its secret is the Worker secret `TURNSTILE_SECRET`.
+- **Limits:**
+  - a code lasts 10 minutes and allows 5 tries;
+  - at most 5 codes per hour per e-mail and 20 per hour per IP;
+  - a Cloudflare rate-limit rule allows 5 login requests per 10 s per IP.
+- **Session:** an `sk_session` cookie that lasts 400 days. It is HttpOnly and Secure, and the database stores only its hash. Log out ends it. Removing a person in Admin ends all of their sessions.
+- **E-mail:** Cloudflare Email Sending is set up for seouk26.com. It uses the Worker's `MAILER` binding, and Cloudflare manages the `cf-bounce` DKIM/SPF records and DMARC.
+- **Edge (Cloudflare dashboard → SSL/TLS → Edge Certificates):** Always Use HTTPS is on and the minimum TLS is 1.2. The Worker also sends HSTS for one year.
+- **Old Cloudflare Access logins:** the Worker still accepts them until they expire. It checks the token's signature, audience, issuer and expiry itself.
+- **workers.dev:** `seouk26.project-mtfbwu.workers.dev` is still behind Cloudflare Access app "seouk26" (policies "me" and "seouk26 friends").
+
+**To go back to Cloudflare Access:** add `seouk26.com/api`, `seouk26.com/api/*` and `seouk26.com/login` back to that Access app's destinations.
