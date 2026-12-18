@@ -3,10 +3,11 @@
  * server holds) plus encrypted media; decrypted notes live in memory.
  */
 import { useSyncExternalStore } from 'react';
-import { createStore, del, get, set, setMany } from 'idb-keyval';
+import { createStore, del, get, set, setMany, keys as idbKeys } from 'idb-keyval';
 import { deriveKeys, type Keys } from '../crypto/keys';
 import { open, seal } from '../crypto/seal';
 import { decryptMedia, encryptMedia } from '../crypto/media';
+import { attachmentIds, BACKUP_MAX, encodeArchive, decodeArchive } from './archive';
 import { api, ApiError } from './api';
 import { newId, type Attachment, type Kind, type Note, type Row } from './types';
 import { mergeLog, sameDays, type Habit, type HabitLog } from './habits';
@@ -330,13 +331,14 @@ export async function removeMedia(blobId: string) {
 // ---- sync ----------------------------------------------------------------------
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running: Promise<void> | null = null;
+let restoring=false;
 export function scheduleSync(delay = 800) {
   clearTimeout(timer);
   timer = setTimeout(() => void syncNow(), delay);
 }
 
 export function syncNow(): Promise<void> {
-  if (!state.keys) return Promise.resolve();
+  if (!state.keys||restoring) return Promise.resolve();
   if (running) return running.then(() => syncNow());
   running = doSync().finally(() => { running = null; });
   return running;
@@ -435,4 +437,59 @@ export async function eraseAccount() {
   await api.deleteAccount(state.keys!);
   await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('cursor-v2'),idb); await del(k('vec'), idb);
   lock();
+}
+
+/** Export the entire authenticated local snapshot after a successful sync. Offline/partial copies require explicit consent. */
+export async function exportJournalBackup(allowLocal=false){
+ if(!state.keys)throw Error('Open your journal first.');
+ const own=state.keys,gen=unlockGen;
+ await syncNow();
+ if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+ if(state.sync!=='idle'&&!allowLocal)throw Error('Full sync did not finish. You may export the device copy instead.');
+ const prefix=own.pubkeyHex.slice(0,16)+':',snapshot=Object.values(rows).map(r=>({...r}));
+ const conflictKeys=(await idbKeys(idb)).filter(key=>typeof key==='string'&&key.startsWith(prefix+'conflict:'));
+ const conflicts=(await Promise.all(conflictKeys.map(key=>get<Row>(key,idb)))).filter((r):r is Row=>!!r);
+ const required=attachmentIds(own,[...snapshot,...conflicts]);let total=0;const media=new Map<string,Uint8Array>();
+ for(const id of required){
+  if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+  const data=await get<Uint8Array>(prefix+'blob:'+id,idb)??await api.getBlob(own,id);
+  if((total+=data.byteLength)>BACKUP_MAX)throw Error('Backup exceeds the 256 MB device limit.');
+  media.set(id,data);
+ }
+ const file=await encodeArchive(own,snapshot,conflicts,media);
+ if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+ return {file,rows:snapshot.filter(r=>!r.deleted).length,media:media.size};
+}
+export async function restoreJournalBackup(file:Blob,confirmRestore:(summary:{rows:number;media:number;conflicts:number})=>boolean){
+ if(!state.keys||restoring)throw Error('Open your journal first.');
+ const own=state.keys,gen=unlockGen;
+ const data=await decodeArchive(file,own); // authenticate everything before any write
+ if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+ if(!confirmRestore({rows:data.rows.filter(r=>!r.deleted).length,media:data.media.size,conflicts:data.conflicts.length}))return null;
+ restoring=true;
+ try{
+  if(running)await running;
+  if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+  const prefix=own.pubkeyHex.slice(0,16)+':';
+  // Existing live rows and tombstones always win. Never overwrite or resurrect existing IDs.
+  const missing=data.rows.filter(r=>!r.deleted&&!rows[r.id]);
+  const mediaIds=attachmentIds(own,missing);
+  const conflictMedia=attachmentIds(own,data.conflicts);
+  const blobs:[IDBValidKey,unknown][]=[];
+  for(const id of new Set([...mediaIds,...conflictMedia])){
+    if(!await get(prefix+'blob:'+id,idb))blobs.push([prefix+'blob:'+id,data.media.get(id)!]);
+    if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+  }
+  for(const r of data.conflicts)blobs.push([prefix+'conflict:'+r.id+':'+r.updated_at,r]);
+  await setMany(blobs,idb);
+  if(gen!==unlockGen)throw Error('Journal changed. Try again.');
+  let restored=0;
+  for(const r of missing){
+   if(rows[r.id])continue;
+   rows[r.id]={...r,server_seq:undefined};dirty.add(r.id);decryptRow(r);restored++;
+   for(const id of attachmentIds(own,[r]))pendingBlobs.add(id);
+  }
+  await persist();publish();scheduleSync();
+  return {restored,skipped:data.rows.length-restored};
+ }finally{restoring=false;}
 }
