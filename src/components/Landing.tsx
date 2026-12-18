@@ -88,7 +88,13 @@ function RequestForm() {
   return (
     <form className="land-form" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr('');
-      try { setSent((await requestAccess({ email, name, note, website })).open ? 'open' : 'sent'); } catch (x) { setErr(x instanceof Error ? x.message : 'Something went wrong.'); }
+      try {
+        const result = await requestAccess({ email, name, note, website });
+        if (result.open) {
+          try { sessionStorage.setItem('sk:requested-email', email.trim().toLowerCase()); location.assign('/login'); return; }
+          catch { setSent('open'); } // browser storage unavailable: still offer manual login
+        } else setSent('sent');
+      } catch (x) { setErr(x instanceof Error ? x.message : 'Something went wrong.'); }
       setBusy(false);
     }}>
       <h2>Request access</h2>
