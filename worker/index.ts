@@ -55,50 +55,38 @@ app.use('*', async (c, next) => {
   await next();
 });
 
-/** Incremental pull: rows changed since the caller's last server_seq. */
+/** Stable cursor: old rows may share a sequence, so use the id as a tie breaker. */
 app.get('/notes', async (c) => {
-  const since = Number(c.req.query('since') ?? 0) || 0;
+  const since = Number(c.req.query('since') ?? 0);
+  const after = c.req.query('after_id');
+  if(!Number.isSafeInteger(since)||since<0 || (after && !ID.test(after)))return c.json({error:'invalid cursor'},400);
   const { results } = await c.env.DB.prepare(
-    `SELECT id, ciphertext, nonce, deleted, updated_at, server_seq
-       FROM notes WHERE user_pubkey = ?1 AND server_seq > ?2
-      ORDER BY server_seq ASC LIMIT 1000`,
-  ).bind(c.get('pubkey'), since).all();
-  return c.json({ notes: results, now: Date.now() });
+    `SELECT id,ciphertext,nonce,deleted,updated_at,server_seq FROM notes WHERE user_pubkey=?1 AND (server_seq>?2 OR (?3 IS NOT NULL AND server_seq=?2 AND id>?3)) ORDER BY server_seq ASC,id ASC LIMIT 1000`
+  ).bind(c.get('pubkey'),since,after??null).all<{id:string;server_seq:number}>();
+  const last=results.at(-1);
+  return c.json({notes:results,now:Date.now(),next_cursor:last?{seq:last.server_seq,id:last.id}:{seq:since,id:after??''},has_more:results.length===1000});
 });
 
-/** Push a batch of encrypted rows. Last writer (by client updated_at) wins. */
+/** Push validated rows; allocate a unique monotonic server sequence for each attempted write. */
 app.post('/notes', async (c) => {
-  let payload: { notes?: unknown };
-  try { payload = JSON.parse(new TextDecoder().decode(c.get('body'))); }
-  catch { return c.json({ error: 'invalid json' }, 400); }
-  const rows = Array.isArray(payload.notes) ? payload.notes : null;
-  if (!rows || rows.length > 200) return c.json({ error: 'send 1-200 notes' }, 400);
-
-  const pubkey = c.get('pubkey');
-  const seq = Date.now();
-  const stmts: D1PreparedStatement[] = [];
-  for (const r of rows as Record<string, unknown>[]) {
-    const { id, ciphertext, nonce, deleted, updated_at } = r;
-    if (typeof id !== 'string' || !ID.test(id)) return c.json({ error: 'bad id' }, 400);
-    if (typeof ciphertext !== 'string' || !B64.test(ciphertext) || ciphertext.length > MAX_NOTE_CIPHERTEXT)
-      return c.json({ error: 'bad ciphertext' }, 400);
-    if (typeof nonce !== 'string' || !B64.test(nonce) || nonce.length !== 32) return c.json({ error: 'bad nonce' }, 400);
-    if (typeof updated_at !== 'number' || !Number.isFinite(updated_at)) return c.json({ error: 'bad updated_at' }, 400);
-    // The WHERE on the conflict branch stops one account from overwriting another's id,
-    // and stops an older edit from clobbering a newer one.
-    stmts.push(
-      c.env.DB.prepare(
-        `INSERT INTO notes (id, user_pubkey, ciphertext, nonce, deleted, updated_at, server_seq)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(id) DO UPDATE SET
-           ciphertext = excluded.ciphertext, nonce = excluded.nonce, deleted = excluded.deleted,
-           updated_at = excluded.updated_at, server_seq = excluded.server_seq
-         WHERE notes.user_pubkey = excluded.user_pubkey AND excluded.updated_at > notes.updated_at`,
-      ).bind(id, pubkey, ciphertext, nonce, deleted ? 1 : 0, Math.trunc(updated_at), seq),
-    );
+  let payload:{notes?:unknown};
+  try{payload=JSON.parse(new TextDecoder().decode(c.get('body')));}catch{return c.json({error:'invalid json'},400);}
+  const rows=Array.isArray(payload.notes)?payload.notes:null;
+  if(!rows||rows.length<1||rows.length>200)return c.json({error:'send 1-200 notes'},400);
+  const pubkey=c.get('pubkey'), now=Date.now();
+  const stmts:D1PreparedStatement[]=[c.env.DB.prepare('UPDATE sync_sequence SET seq=MAX(seq+?1,?2+?1,COALESCE((SELECT MAX(server_seq) FROM notes WHERE user_pubkey=?3),0)+?1) WHERE id=1').bind(rows.length,now,pubkey)];
+  for(const [index,r] of (rows as Record<string,unknown>[]).entries()){
+    const {id,ciphertext,nonce,deleted,updated_at}=r;
+    if(typeof id!=='string'||!ID.test(id))return c.json({error:'bad id'},400);
+    if(typeof ciphertext!=='string'||!B64.test(ciphertext)||ciphertext.length>MAX_NOTE_CIPHERTEXT)return c.json({error:'bad ciphertext'},400);
+    if(typeof nonce!=='string'||!B64.test(nonce)||nonce.length!==32)return c.json({error:'bad nonce'},400);
+    if(typeof updated_at!=='number'||!Number.isSafeInteger(updated_at)||updated_at<0)return c.json({error:'bad updated_at'},400);
+    stmts.push(c.env.DB.prepare(`INSERT INTO notes(id,user_pubkey,ciphertext,nonce,deleted,updated_at,server_seq) VALUES(?1,?2,?3,?4,?5,?6,(SELECT seq FROM sync_sequence WHERE id=1)-?7) ON CONFLICT(id) DO UPDATE SET ciphertext=excluded.ciphertext,nonce=excluded.nonce,deleted=excluded.deleted,updated_at=excluded.updated_at,server_seq=excluded.server_seq WHERE notes.user_pubkey=excluded.user_pubkey AND excluded.updated_at>notes.updated_at`).bind(id,pubkey,ciphertext,nonce,deleted?1:0,updated_at,rows.length-1-index));
   }
-  await c.env.DB.batch(stmts);
-  return c.json({ ok: true, server_seq: seq });
+  stmts.push(c.env.DB.prepare('SELECT seq FROM sync_sequence WHERE id=1'));
+  const result=await c.env.DB.batch(stmts);
+  const accepted=rows.filter((_,i)=>result[i+1].meta.changes===1).map(r=>r.id);
+  return c.json({ok:true,server_seq:(result.at(-1)?.results[0] as {seq:number}).seq,accepted});
 });
 
 /** Upload an encrypted media object. The body streams straight into R2. */
