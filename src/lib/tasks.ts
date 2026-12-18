@@ -112,7 +112,7 @@ export function taskSchedule(lists: Note[], rid: (key: string) => string, now = 
       if (at < now - 60000) continue;
       const when = new Date(at);
       const key = `${l.id}|${t.id}|${t.due}T${t.time}|${t.notify}`;
-      out.push({ rid: rid(key), minute: when.getHours() * 60 + when.getMinutes(), days: 127, every: 366, start: epochDay(ymd(when)), key, t, list: l, at });
+      out.push({ rid: rid(key), minute: when.getHours() * 60 + when.getMinutes(), days: 127, once: epochDay(ymd(when)), key, t, list: l, at });
     }
   }
   return out.sort((a, b) => a.rid.localeCompare(b.rid));
