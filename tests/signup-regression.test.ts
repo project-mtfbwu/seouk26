@@ -8,13 +8,14 @@ import { onFirstLogin } from '../worker/members';
 // used by these handlers. No production DB, no real mail or credentials.
 function fixture(limit = 10) {
   const sql = new DatabaseSync(':memory:');
-  for (const name of ['0007_access_requests.sql', '0008_members.sql']) {
+  for (const name of ['0007_access_requests.sql', '0008_members.sql','0011_mail_outbox.sql']) {
     sql.exec(readFileSync(new URL('../migrations/' + name, import.meta.url), 'utf8'));
   }
   function prepare(statement: string, args: any[] = []): any {
     return {
       bind: (...values: any[]) => prepare(statement, values),
       first: async () => sql.prepare(statement).get(...args) ?? null,
+      all: async () => ({ results: sql.prepare(statement).all(...args) }),
       run: async () => ({ meta: { changes: Number(sql.prepare(statement).run(...args).changes) } }),
       exec: () => {
         if (/^SELECT/i.test(statement)) return { results: sql.prepare(statement).all(...args) };
@@ -90,5 +91,36 @@ describe('automatic capacity', () => {
     expect(await onFirstLogin(env, emails[0], 'https://example.test')).toBe('waiting');
     expect(await onFirstLogin(env, 'late@example.test', 'https://example.test')).toBe('waiting');
     expect(sql.prepare("SELECT COUNT(*) AS n FROM members WHERE via='auto'").get()).toEqual({ n: 10 });
+  });
+});
+
+describe('durable mail outbox',()=>{
+  it('records acceptance and recipient on a successful request',async()=>{
+    const f=fixture();await f.post('outbox@example.test');
+    expect(f.sql.prepare('SELECT kind,status,recipient,attempts FROM mail_outbox').get()).toEqual({kind:'request',status:'accepted',recipient:'owner@example.test',attempts:1});
+  });
+  it('retains a failed job and retries without double claiming',async()=>{
+    const f=fixture(), {deliverMail,drainMail}=await import('../worker/outbox');
+    f.env.MAILER={send:async()=>{throw Object.assign(new Error('test'),{code:'E_TEST'});}};
+    expect((await f.post('retry@example.test')).status).toBe(200);
+    let job=f.sql.prepare('SELECT id,status,attempts,error_code FROM mail_outbox').get() as any;
+    expect(job.status).toBe('retry');expect(job.attempts).toBe(1);expect(job.error_code).toBe('E_TEST');
+    f.sql.prepare('UPDATE mail_outbox SET next_at=0').run();
+    f.env.MAILER={send:async m=>{f.mail.push(m);}};
+    await Promise.all([deliverMail(f.env,job.id),deliverMail(f.env,job.id),drainMail(f.env)]);
+    expect(f.mail).toHaveLength(1);
+    expect(f.sql.prepare('SELECT status,attempts FROM mail_outbox').get()).toEqual({status:'accepted',attempts:2});
+  });
+  it('sends manual approval email to applicant and records it',async()=>{
+    const f=fixture(),{admit}=await import('../worker/members');
+    await f.post('manual@example.test');await admit(f.env,'manual@example.test','owner','owner@example.test');
+    expect(f.mail.at(-1).to).toBe('manual@example.test');
+    expect(f.sql.prepare("SELECT status,recipient FROM mail_outbox WHERE kind='approved'").get()).toEqual({status:'accepted',recipient:'manual@example.test'});
+  });
+  it('prevents concurrent duplicate requests and duplicate notifications',async()=>{
+    const f=fixture();await Promise.all(Array.from({length:5},()=>f.post('duplicate@example.test')));
+    expect(f.sql.prepare('SELECT COUNT(*) n FROM access_requests').get()).toEqual({n:1});
+    expect(f.sql.prepare('SELECT COUNT(*) n FROM mail_outbox').get()).toEqual({n:1});
+    expect(f.mail).toHaveLength(1);
   });
 });
