@@ -8,7 +8,8 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { accessEmail, type AccountEnv } from './account';
-import { notifyRequest, type MailEnv } from './notify';
+import type { MailEnv } from './notify';
+import { queueMail, deliverMail } from './outbox';
 import { admit, autoLimit, autoUsed, log, ownersOf, removeMember, standing } from './members';
 
 export type RequestsEnv = AccountEnv & MailEnv & {
@@ -48,11 +49,17 @@ requestPublic.post('/', async (c) => {
   if (dup.results.length) return c.json({ ok: true, open: eligible }); // retry without a second request or alert
   if (((mine.results[0] as { n: number }).n) >= 3) return c.json({ error: 'Too many requests today. Try again tomorrow.' }, 429);
   if (((open.results[0] as { n: number }).n) >= 500) return c.json({ error: 'Requests are closed for now. Try again later.' }, 503);
-  await c.env.DB.prepare('INSERT INTO access_requests (id, email, name, note, ip_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
-    .bind(crypto.randomUUID(), email, name, note, ip, now).run();
-  await log(c.env, email, 'requested', null);
-  // tell the owner by e-mail, after answering (a mail problem never blocks the request)
-  const mail = notifyRequest(c.env, { email, name, note, at: now }, new URL(c.req.url).origin).catch(() => 'failed');
+  const id=crypto.randomUUID(), mailId='request:'+id;
+  const [insert]=await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO access_requests (id,email,name,note,ip_hash,created_at) SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS(SELECT 1 FROM access_requests WHERE email=?2 AND status='pending') AND (SELECT COUNT(*) FROM access_requests WHERE ip_hash=?5 AND created_at>?7)<3 AND (SELECT COUNT(*) FROM access_requests WHERE status='pending')<500").bind(id,email,name,note,ip,now,day),
+    c.env.DB.prepare("INSERT INTO access_log(email,action,by_email,at) SELECT ?1,'requested',NULL,?2 WHERE changes()=1").bind(email,now),
+    queueMail(c.env,mailId,'request',email,now,'changes()=1'),
+  ]);
+  if(insert.meta.changes!==1){
+    const duplicate=await c.env.DB.prepare("SELECT 1 FROM access_requests WHERE email=?1 AND status='pending'").bind(email).first();
+    return duplicate?c.json({ok:true,open:eligible}):c.json({error:'Request limit reached. Try again later.'},429);
+  }
+  const mail=deliverMail(c.env,mailId).catch(()=>{});
   try { c.executionCtx.waitUntil(mail); } catch { await mail; }
   return c.json({ ok: true, open: eligible });
 });
@@ -71,14 +78,15 @@ requestOwner.use('*', async (c, next) => {
   c.header('cache-control', 'no-store');
 });
 requestOwner.get('/', async (c) => {
-  const [req, mem, lg, totals, history] = await c.env.DB.batch([
+  const [req, mem, lg, totals, history, mail] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT id, email, name, note, created_at FROM access_requests WHERE status = 'pending' ORDER BY created_at DESC LIMIT 200"),
     c.env.DB.prepare('SELECT email, status, via, by_email, at FROM members ORDER BY at DESC LIMIT 500'),
     c.env.DB.prepare('SELECT email, action, by_email, at FROM access_log ORDER BY at DESC, id DESC LIMIT 100'),
     c.env.DB.prepare("SELECT (SELECT COUNT(*) FROM access_requests) AS requested, (SELECT COUNT(*) FROM access_requests WHERE status='pending') AS pending, (SELECT COUNT(*) FROM members WHERE status='approved') AS approved, (SELECT COUNT(DISTINCT s.email) FROM sessions s JOIN members m ON m.email=s.email WHERE m.status='approved' AND s.expires_at > ?1) AS signedIn, (SELECT COUNT(*) FROM members WHERE status='removed') AS removed").bind(Date.now()),
     c.env.DB.prepare("SELECT id,email,name,status,created_at,decided_at FROM access_requests ORDER BY created_at DESC LIMIT 200"),
+    c.env.DB.prepare("SELECT id,kind,email,recipient,status,attempts,updated_at,error_code,next_at,created_at FROM mail_outbox UNION ALL SELECT id,'otp' AS kind,email,email AS recipient,status,1 AS attempts,updated_at,error_code,0 AS next_at,created_at FROM otp_delivery ORDER BY created_at DESC LIMIT 100"),
   ]);
-  return c.json({ requests: req.results, members: mem.results, log: lg.results, totals: totals.results[0], history: history.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1' });
+  return c.json({ requests: req.results, members: mem.results, log: lg.results, totals: totals.results[0], history: history.results, mail: mail.results, auto: { used: await autoUsed(c.env), limit: autoLimit(c.env, c.req.raw) }, canApprove: c.env.ACCESS_OPEN === '1' || c.env.ACCESS_DEV === '1' });
 });
 requestOwner.post('/member/:email/remove', async (c) => {
   const email = decodeURIComponent(c.req.param('email')).toLowerCase();
