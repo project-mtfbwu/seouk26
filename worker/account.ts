@@ -73,6 +73,8 @@ function keys(env: AccountEnv) {
   const secret = b64u(env.ACCOUNT_SECRET.replace(/=+$/, ''));
   return { id: (email: string) => bytesToHex(hmac(sha256, secret, utf8ToBytes(`seouk26/account-id|${email}`))), seal: hmac(sha256, secret, utf8ToBytes('seouk26/account-seal')) };
 }
+/** The stable, e-mail-free id of a signed-in person (same as accounts.id). */
+export const accountId = (env: AccountEnv, email: string) => keys(env).id(email.toLowerCase());
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const PHRASE = /^([a-z]+ ){11}[a-z]+$|^([a-z]+ ){23}[a-z]+$/;
 export const accountRoutes = new Hono<{ Bindings: AccountEnv }>();

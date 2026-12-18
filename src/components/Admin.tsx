@@ -8,6 +8,7 @@ import { addMember, useAccount } from '../lib/account';
 import { toast } from '../lib/ui';
 import { Header } from './Header';
 import { RequestsGroup, refreshRequests } from './Requests';
+import { ModGroup } from './CommunityMod';
 
 export function AdminView() {
   const acct = useAccount();
@@ -38,6 +39,7 @@ export function AdminView() {
           <p>They log in with this e-mail and get their own empty journal. You can't read it.</p>
         </div>
         <RequestsGroup />
+        <ModGroup />
         <p className="adm-foot"><ShieldCheck aria-hidden /> Approving and removing happen here. No Cloudflare needed.</p>
       </div>
     </section>

@@ -1,12 +1,14 @@
 import { logOut, useAccount } from '../lib/account';
 
 import { useEffect, useState } from 'react';
-import { ShieldCheck, BookOpen, ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type } from 'lucide-react';
+import { ShieldCheck, BookOpen, ScanLine, Video, AudioLines, Captions, ChevronRight, Cloud, Download, Eye, KeyRound, Languages, LogIn, LogOut, Moon, UserRound, RefreshCw, Share, Sparkles, Trash2, Type, Users } from 'lucide-react';
 import { SPOKEN_LABEL, setAi, useAi, type Spoken } from '../lib/ai';
 import { currentPhrase, eraseAccount, switchVault, syncNow, usage, useStore } from '../lib/store';
 import { isValidPhrase } from '../crypto/keys';
 import { markPhraseSaved, usePhraseSaved } from '../lib/backup';
 import { toast } from '../lib/ui';
+import { loadMe, useMe } from '../lib/community';
+import { PersonAvatar } from './Community';
 
 async function openVault(saved: boolean) {
   const p = prompt('Recovery phrase (12 or 24 words)')?.trim().toLowerCase().split(/\s+/).join(' ');
@@ -44,6 +46,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
     <section className="view">
       <Header title="Settings" onBack={() => back({ name: 'journal' })} />
       <div className="ios">
+        <ProfileGroup />
         <Group title="Account" foot="Your journal stays in your account. Log in again with your e-mail code.">
           <Row icon={<UserRound />} tone="blue" label={acct?.signedIn ? 'Signed in' : 'Account'} detail={acct?.email ?? (acct === null ? 'Offline: can’t check right now' : undefined)} />
           <Row icon={<LogOut />} tone="red" label="Log out" onClick={() => { if (confirm('Log out of seouk26 on this device?')) logOut(); }} chevron />
@@ -152,10 +155,10 @@ function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   return <button role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)}><i /></button>;
 }
 
-function Group({ title, foot, children }: { title?: string; foot?: string; children: React.ReactNode }) {
+export function Group({ title, foot, children }: { title?: string; foot?: string; children: React.ReactNode }) {
   return <div className="ios-group">{title && <h3>{title}</h3>}<div className="ios-card">{children}</div>{foot && <p>{foot}</p>}</div>;
 }
-function Row({ icon, tone, label, detail, onClick, chevron, children }: {
+export function Row({ icon, tone, label, detail, onClick, chevron, children }: {
   icon: React.ReactNode; tone: string; label: React.ReactNode; detail?: string; onClick?: () => void; chevron?: boolean; children?: React.ReactNode;
 }) {
   const inner = <>
@@ -165,4 +168,20 @@ function Row({ icon, tone, label, detail, onClick, chevron, children }: {
     {chevron && <ChevronRight className="ios-chev" />}
   </>;
   return onClick ? <button className="ios-row" onClick={onClick}>{inner}</button> : <div className="ios-row">{inner}</div>;
+}
+
+/** The community profile, right at the top: photo, name and @handle, or a prompt to make one. */
+function ProfileGroup() {
+  const me = useMe();
+  useEffect(() => { void loadMe(); }, []);
+  const p = me.profile;
+  return (
+    <Group title="Profile" foot={p ? 'What the community sees. Your journal stays private.' : 'Make a profile to follow people, boost check-ins and join group routines.'}>
+      <button className="ios-row cm-prow" onClick={() => go({ name: 'community', view: 'profile' })}>
+        {p ? <PersonAvatar p={p} size={44} /> : <span className="ios-ico blue"><Users /></span>}
+        <span className="ios-text"><span>{p ? (p.name || `@${p.handle}`) : 'Set up your profile'}</span>{p && <small>@{p.handle}{p.bio ? ` · ${p.bio}` : ''}</small>}</span>
+        <ChevronRight className="ios-chev" />
+      </button>
+    </Group>
+  );
 }

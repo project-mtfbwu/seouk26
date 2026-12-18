@@ -38,6 +38,10 @@ export interface Habit {
   steps: HabitStep[];
   minimum?: string;
   remind?: { on: boolean; before: number };
+  /** post a check-in to the community when it's done */
+  community?: boolean;
+  /** a community group routine this habit belongs to (check-ins go to the group too) */
+  groupId?: string;
   paused?: boolean;
   archived?: boolean;
   trashed?: boolean;

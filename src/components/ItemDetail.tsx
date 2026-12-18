@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoteBody } from './NoteBody';
-import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X, Link2 } from 'lucide-react';
+import { Check, MoreHorizontal, Plus, RotateCcw, Star, Trash2, X, Link2, Users } from 'lucide-react';
 import { addMedia, destroy, getNote, mergeMachine, removeMedia, save, useStore } from '../lib/store';
 import { inlineTags, normTag, tagCounts } from '../lib/tags';
 import { useSavedTags } from '../lib/savedTags';
@@ -15,7 +15,7 @@ const currentFolders = () => getState().folders;
 import type { Attachment, Note } from '../lib/types';
 import { newId } from '../lib/types';
 import { dayLabel, timeLabel } from '../lib/format';
-import { back } from '../lib/router';
+import { back, go } from '../lib/router';
 import { toast } from '../lib/ui';
 import { Composer } from './Composer';
 import { Header } from './Header';
@@ -129,6 +129,7 @@ export function ItemDetail({ note, onRecordVideo }: { note: Note; onRecordVideo:
                 ) : <>
                   <button role="menuitem" onClick={() => update({ pinned: !draft.pinned }, true)}>{draft.pinned ? <PinOff /> : <Pin />} {draft.pinned ? 'Unpin' : 'Pin'}</button>
                   <button role="menuitem" onClick={() => setLinkSheet(true)}><Link2 /> Share link…</button>
+                  <button role="menuitem" onClick={() => go({ name: 'community', view: 'compose', id: draft.id })}><Users /> Share to community…</button>
                   <button role="menuitem" onClick={() => setPicker(true)}><FolderInput /> Move to folder…</button>
                   <button role="menuitem" onClick={archive}>{draft.archived ? <ArchiveRestore /> : <Archive />} {draft.archived ? 'Unarchive' : 'Archive'}</button>
                   <button role="menuitem" className="danger" onClick={trash}><Trash2 /> Move to trash</button>

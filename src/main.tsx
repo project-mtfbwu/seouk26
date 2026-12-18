@@ -25,7 +25,7 @@ if (!SHARED && !GUIDE && !LOGIN) void import('./lib/push').then((p) => p.startPu
 
 // Test hook for tests/features.cjs: only when this browser profile opted in.
 if (!SHARED && localStorage.getItem('sk:test') === '1') {
-  void Promise.all([import('./lib/store'), import('./lib/search'), import('./lib/ai'), import('./lib/vec'), import('./lib/habitStore'), import('./lib/habits'), import('./lib/push'), import('./lib/habitAi'), import('./lib/tasks'), import('./lib/overviewStore'), import('./lib/ask')]).then(([s, q, ai, v, hs, hl, pu, ha, tk, ov, ak]) => {
+  void Promise.all([import('./lib/store'), import('./lib/search'), import('./lib/ai'), import('./lib/vec'), import('./lib/habitStore'), import('./lib/habits'), import('./lib/push'), import('./lib/habitAi'), import('./lib/tasks'), import('./lib/overviewStore'), import('./lib/ask'), import('./lib/community')]).then(([s, q, ai, v, hs, hl, pu, ha, tk, ov, ak, cm]) => {
     (window as unknown as { __sk: unknown }).__sk = {
       createNote: s.createNote, createFolder: s.createFolder, save: s.save, getState: s.getState, syncNow: s.syncNow, search: q.search,
       addMedia: s.addMedia, setAi: ai.setAi, kick: ai.kick, semantic: v.semantic, refreshIndex: v.refreshIndex, indexSize: v.indexSize,
@@ -33,6 +33,7 @@ if (!SHARED && localStorage.getItem('sk:test') === '1') {
       tasks: tk,
       extraId: ov.extraId,
       ask: { storyEntries: ak.storyEntries, localAnswer: ak.localAnswer },
+      community: cm,
     };
   });
 }

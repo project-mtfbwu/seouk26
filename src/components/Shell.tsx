@@ -1,6 +1,6 @@
 import { ShareCardView } from './ShareCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Layers, Sparkles, CalendarDays, Hash, BookOpen, Camera, Cloud, CloudOff, FileText, ListChecks, Loader2, Lock, Mic, Moon, PenSquare, Plus, RefreshCw, Search, Settings as Gear, AlertCircle, ShieldCheck, Users } from 'lucide-react';
 import { createNote, syncNow, useStore } from '../lib/store';
 import type { Attachment } from '../lib/types';
 import { go, useRoute, type Route } from '../lib/router';
@@ -25,10 +25,12 @@ import { VoiceNote } from './VoiceNote';
 import { AskView } from './Ask';
 import { HabitDetail, HabitStackView } from './Habits';
 import { HabitEditor } from './HabitEditor';
+import { CommunityView } from './Community';
 
 const NAV: { name: Route['name']; label: string; icon: React.ReactNode; railOnly?: boolean; owner?: boolean }[] = [
   { name: 'journal', label: 'Journal', icon: <BookOpen /> },
   { name: 'habits', label: 'HabitStack', icon: <Layers /> },
+  { name: 'community', label: 'Community', icon: <Users /> },
   { name: 'ask', label: 'Ask', icon: <Sparkles /> },
   { name: 'calendar', label: 'Calendar', icon: <CalendarDays /> },
   { name: 'notes', label: 'Notes', icon: <FileText /> },
@@ -68,6 +70,7 @@ export function Shell({ shareText }: { shareText?: string }) {
     { id: 'v', label: 'Record video journal', icon: <Camera />, run: newVideo },
     { id: 'gj', label: 'Go to Journal', icon: <BookOpen />, keys: 'Alt J', run: () => go({ name: 'journal' }) },
     { id: 'gh', label: 'Go to HabitStack', icon: <Layers />, run: () => go({ name: 'habits' }) },
+    { id: 'gm', label: 'Go to Community', icon: <Users />, run: () => go({ name: 'community' }) },
     { id: 'nh', label: 'New habit', icon: <Layers />, run: () => go({ name: 'habit-edit', id: 'new' }) },
     { id: 'ga', label: 'Ask about your journal', icon: <Sparkles />, run: () => go({ name: 'ask' }) },
     { id: 'gc', label: 'Go to Calendar', icon: <CalendarDays />, run: () => go({ name: 'calendar' }) },
@@ -121,7 +124,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         </button>
       </nav>
 
-      <main className="col" key={route.name === 'item' ? route.id : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name === 'habit' || route.name === 'habit-edit' ? `${route.name}:${route.id}` : route.name === 'task' ? `task:${route.id}` : route.name}>
+      <main className="col" key={route.name === 'item' ? route.id : route.name === 'community' ? `c:${route.view}:${route.id ?? ''}` : route.name === 'tag' ? 'tag:' + route.tag : route.name === 'folder' ? 'f:' + route.id : route.name === 'habit' || route.name === 'habit-edit' ? `${route.name}:${route.id}` : route.name === 'task' ? `task:${route.id}` : route.name}>
         {route.name === 'journal' && <Feed notes={notes} filter={route.filter} onRecordVideo={recordVideo} shareText={shareText} />}
         {route.name === 'notes' && <NotesView notes={notes} filter={route.filter} />}
         {route.name === 'tasks' && <TasksView notes={notes} list={route.list} />}
@@ -133,6 +136,7 @@ export function Shell({ shareText }: { shareText?: string }) {
         {route.name === 'search' && <SearchView notes={notes} q={route.q} />}
         {route.name === 'settings' && <Settings theme={pref} setTheme={setPref} />}
         {route.name === 'admin' && <AdminView />}
+        {route.name === 'community' && <CommunityView view={route.view} id={route.id} />}
         {route.name === 'share' && <ShareCardView key={route.period} period={route.period} />}
         {route.name === 'tags' && <TagsView notes={notes} />}
         {route.name === 'folder' && <FolderView notes={notes} id={route.id} />}
@@ -145,7 +149,7 @@ export function Shell({ shareText }: { shareText?: string }) {
       <Aside notes={notes} onPalette={() => setPalette(true)} sync={syncChip} showSearch={route.name !== 'search'} />
 
       {route.name === 'habits' && <button className="fab" onClick={() => go({ name: 'habit-edit', id: 'new' })} aria-label="New habit"><Plus /></button>}
-      {!['item', 'settings', 'calendar', 'ask', 'habits', 'habit', 'habit-edit', 'tasks', 'task', 'share'].includes(route.name) && (
+      {!['item', 'settings', 'calendar', 'ask', 'community', 'habits', 'habit', 'habit-edit', 'tasks', 'task', 'share'].includes(route.name) && (
         <button className="fab" onClick={() => setSheet(true)} aria-label="New"><Plus /></button>
       )}
       <nav className="tabbar" aria-label="Primary">

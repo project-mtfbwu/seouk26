@@ -6,8 +6,7 @@
  */
 import { useState } from 'react';
 import {
-  Bell, CalendarDays, Check, ChevronRight, Clock, Link2, Mic, Minus, Plus, Repeat as RepeatIcon, Sparkles, Sprout, Timer, Trash2,
-} from 'lucide-react';
+  Bell, CalendarDays, Check, ChevronRight, Clock, Link2, Mic, Minus, Plus, Repeat as RepeatIcon, Sparkles, Sprout, Timer, Trash2, Users } from 'lucide-react';
 import { Header } from './Header';
 import { Sheet } from './Tasks';
 import { PushDevice } from './HabitReminder';
@@ -91,6 +90,13 @@ export function HabitEditor({ id }: { id: string }) {
               <span className="he-ico" aria-hidden><CalendarDays /></span>
               <span className="he-label">Starts</span>
               <input type="date" className="he-date" value={h.start} onChange={(e) => e.target.value && set({ start: e.target.value })} />
+            </label>
+          </li>
+          <li>
+            <label className="he-row">
+              <span className="he-ico" aria-hidden><Users /></span>
+              <span className="he-label">Share check-ins<small className="he-sub">{h.groupId ? 'Part of a group routine' : 'Posts “done” to the community'}</small></span>
+              <input type="checkbox" role="switch" className="he-switch" checked={!!h.community || !!h.groupId} disabled={!!h.groupId} onChange={(e) => set({ community: e.target.checked })} />
             </label>
           </li>
         </ul>

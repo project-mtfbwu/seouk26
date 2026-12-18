@@ -6,7 +6,7 @@ import { utf8ToBytes } from '@noble/hashes/utils.js';
 import { createNote, destroy, getNote, getState, save, useStore } from './store';
 import { newId, type Kind, type Note } from './types';
 import { today as todayYmd } from './calendar';
-import { habitDay, K, TEMPLATES, type DayMarks, type Habit, type HabitLog, type HabitStep, type MarksOf } from './habits';
+import { counts, dayStatus, habitDay, habitStreaks, K, minutesDone, stepsFor, TEMPLATES, type DayMarks, type Habit, type HabitLog, type HabitStep, type MarksOf } from './habits';
 
 // ---- device settings (not synced) ---------------------------------------------------------------
 export interface HabitPrefs { dayEnds: string }
@@ -84,7 +84,24 @@ export function setMark(h: Habit, day: string, patch: Record<string, unknown>) {
   for (const [k, v] of Object.entries(patch)) marks[k] = { v, at: now };
   // keep a copy of the steps the first time anything is marked that day
   if (!marks[K.snap] && h.steps.length) marks[K.snap] = { v: h.steps.map(({ id, title, min, type }) => ({ id, title, min, type })) as HabitStep[], at: now };
+  const before = counts(dayStatus(h, log.days[day]));
   save({ ...log, days: { ...log.days, [day]: marks } } as unknown as Note);
+  const after = counts(dayStatus(h, marks));
+  if ((h.community || h.groupId) && before !== after) shareCheckin(h, day, marks, after);
+}
+
+/** A shared habit posts (or takes back) the day's check-in. Only today and yesterday, so old ticks never flood the feed. */
+function shareCheckin(h: Habit, day: string, marks: DayMarks, done: boolean) {
+  const today = habitToday();
+  const yesterday = new Date(Date.parse(today + 'T12:00:00') - 864e5).toISOString().slice(0, 10);
+  if (day !== today && day !== yesterday) return;
+  void import('./community').then(async (c) => {
+    try {
+      if (!done) { await c.undoCheckin(h.id, day); return; }
+      const streak = habitStreaks(h, habitData().marksOf(h.id), today).current;
+      await c.postCheckin({ habitId: h.id, day, habit: h.title, icon: h.icon, minutes: minutesDone(h, marks), streak, steps: stepsFor(h, marks).length, group: h.groupId });
+    } catch (e) { console.warn('check-in not shared', e); }
+  });
 }
 
 export const toggleStep = (h: Habit, day: string, stepId: string, v: boolean) => setMark(h, day, { [K.step(stepId)]: v ? 1 : 0, ...(v ? { [K.skip]: '' } : {}) });

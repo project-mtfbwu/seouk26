@@ -53,6 +53,8 @@ self.addEventListener('push', (e) => {
   try { data = e.data ? e.data.json() : {}; } catch {}
   e.waitUntil(labels().then((map) => {
     if (data.test) return self.registration.showNotification('seouk26', { body: 'Reminders work on this device.', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'test' });
+    // community: boosts, comments, follows (this text was already shared with the community)
+    if (data.c) return self.registration.showNotification(String(data.c.title || 'seouk26'), { body: String(data.c.body || ''), icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: String(data.c.url || '/#/community') }, tag: 'community', renotify: true });
     const ids = Array.isArray(data.r) ? data.r : [];
     const known = ids.map((r) => map[r]).filter(Boolean);
     if (!known.length) return self.registration.showNotification('seouk26', { body: 'You have a reminder', icon: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: 'habit' });

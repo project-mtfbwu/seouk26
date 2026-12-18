@@ -6,6 +6,7 @@ import { aiRoutes, type AiEnv } from './ai';
 import { pushRoutes, runReminders, type PushEnv } from './push';
 import { accessEmail, accountRoutes, type AccountEnv } from './account';
 import { edgeRedirect, requestOwner, requestPublic, type RequestsEnv } from './requests';
+import { communityRoutes, type CommunityEnv } from './community';
 import { eraseShares, SHARE_FRAME_CSP, SHARE_PAGE, shareHtml, shareOwnerRoutes, sharePublicRoutes, sweepShares } from './share';
 
 type Env = {
@@ -14,7 +15,7 @@ type Env = {
   ASSETS: Fetcher;
   MEDIA_QUOTA_BYTES: string;
   MAX_BLOB_BYTES: string;
-} & AiEnv & PushEnv & AccountEnv & RequestsEnv & LoginEnv;
+} & AiEnv & PushEnv & AccountEnv & RequestsEnv & LoginEnv & Omit<CommunityEnv, 'AI'>;
 type Vars = { pubkey: string; body: Uint8Array };
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -40,7 +41,7 @@ app.use('*', async (c, next) => {
   // only people who've been let in may use the journal API (anyone can get a login code)
   const gate = await memberGate(c.req.raw, c.env);
   if (gate) return c.json({ error: gate.error }, gate.status);
-  const isMediaUpload = c.req.method === 'PUT' && (c.req.path.startsWith('/api/blobs/') || c.req.path.startsWith('/api/shares/'));
+  const isMediaUpload = c.req.method === 'PUT' && (c.req.path.startsWith('/api/blobs/') || c.req.path.startsWith('/api/shares/') || c.req.path.startsWith('/api/c/media/'));
   let body: Uint8Array = new Uint8Array();
   if (!isMediaUpload && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
     body = new Uint8Array(await c.req.arrayBuffer());
@@ -145,6 +146,8 @@ app.route('/shares', shareOwnerRoutes());
 
 // Workers AI pass-through (transcribe, analyze, embed, chat). Signed like everything else.
 app.route('/ai', aiRoutes());
+// Community: what members chose to share with everyone (not end-to-end encrypted; moderated).
+app.route('/c', communityRoutes());
 
 // HabitStack reminders (Web Push). The server stores opaque reminder ids and times, never habit names.
 app.get('/push/key', (c) => c.json({ key: c.env.VAPID_PUBLIC ?? null }));

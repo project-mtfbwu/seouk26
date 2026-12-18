@@ -18,7 +18,11 @@ export type Route =
   | { name: 'calendar'; view?: 'month' | 'upcoming' | 'year'; day?: string }
   | { name: 'tag'; tag: string }
   | { name: 'item'; id: string }
-  | { name: 'share'; period?: 'today' | 'week' };
+  | { name: 'share'; period?: 'today' | 'week' }
+  | { name: 'community'; view?: CView; id?: string };
+
+export type CView = 'following' | 'everyone' | 'groups' | 'ask' | 'people' | 'notices' | 'profile' | 'person' | 'post' | 'group' | 'compose' | 'new-group';
+const CVIEWS: CView[] = ['following', 'everyone', 'groups', 'ask', 'people', 'notices', 'profile', 'person', 'post', 'group', 'compose', 'new-group'];
 
 export function parse(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
@@ -41,6 +45,12 @@ export function parse(hash: string): Route {
     case 'tag': return b ? { name: 'tag', tag: decodeURIComponent(b) } : { name: 'tags' };
     case 'item': return b ? { name: 'item', id: b } : { name: 'journal' };
     case 'share': return { name: 'share', period: b === 'week' ? 'week' : 'today' };
+    case 'community': {
+      if (b?.startsWith('@')) return { name: 'community', view: 'person', id: decodeURIComponent(b.slice(1)) };
+      const view = CVIEWS.includes(b as CView) ? b as CView : 'following';
+      const id = path.split('/')[2] || q.get('from') || undefined;
+      return { name: 'community', view, id: id ? decodeURIComponent(id) : undefined };
+    }
     default: return { name: 'journal', filter: (b as 'text' | 'voice' | 'video') || 'all' };
   }
 }
@@ -52,6 +62,7 @@ export function href(r: Route): string {
     case 'search': return `#/search${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'item': return `#/item/${r.id}`;
     case 'share': return `#/share${r.period === 'week' ? '/week' : ''}`;
+    case 'community': return r.view === 'person' && r.id ? `#/community/@${encodeURIComponent(r.id)}` : `#/community${r.view && r.view !== 'following' ? `/${r.view}` : ''}${r.id ? `/${encodeURIComponent(r.id)}` : ''}`;
     case 'ask': return `#/ask${r.view === 'chat' ? `/chat${r.id ? `/${r.id}` : ''}` : ''}${r.q ? `?q=${encodeURIComponent(r.q)}` : ''}`;
     case 'tasks': return `#/tasks${r.list ? `/${r.list}` : ''}`;
     case 'task': return `#/task/${r.list}/${r.id}`;

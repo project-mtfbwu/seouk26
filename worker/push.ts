@@ -85,7 +85,7 @@ async function send(env: PushEnv, sub: Sub, payload: object): Promise<boolean> {
   return true;
 }
 
-async function sendToUser(env: PushEnv, pubkey: string, payload: object) {
+export async function sendToUser(env: PushEnv, pubkey: string, payload: object) {
   const { results } = await env.DB.prepare('SELECT id, user_pubkey, endpoint, p256dh, auth FROM push_subs WHERE user_pubkey = ?1').bind(pubkey).all<Sub>();
   let sent = 0;
   for (const s of results) {

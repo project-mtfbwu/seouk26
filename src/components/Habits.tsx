@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Archive, ArchiveRestore, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Flame, Layers, Link2,
-  Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Settings2, SkipForward, Timer, Trash2,
-} from 'lucide-react';
+  Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Settings2, SkipForward, Timer, Trash2, Users } from 'lucide-react';
 import { addDays, parseYmd, weekStart } from '../lib/calendar';
 import { go, back } from '../lib/router';
 import { getState, useStore } from '../lib/store';
@@ -279,6 +278,9 @@ export function HabitDetail({ id }: { id: string }) {
             {menu && (
               <div className="menu" role="menu" onClick={() => setMenu(false)}>
                 <button role="menuitem" onClick={() => { const c = duplicateHabit(h); toast('Duplicated'); go({ name: 'habit-edit', id: c.id }); }}><Copy /> Duplicate</button>
+                {h.groupId
+                  ? <button role="menuitem" onClick={() => go({ name: 'community', view: 'group', id: h.groupId })}><Users /> Open group routine</button>
+                  : <button role="menuitem" onClick={() => go({ name: 'community', view: 'new-group', id: h.id })}><Users /> Start a group routine</button>}
                 <button role="menuitem" onClick={() => { saveHabit({ ...h, paused: !h.paused }); toast(h.paused ? 'Resumed' : 'Paused · streak kept'); }}>{h.paused ? <><Play /> Resume</> : <><Pause /> Pause</>}</button>
                 <button role="menuitem" onClick={() => { saveHabit({ ...h, archived: !h.archived }); toast(h.archived ? 'Restored' : 'Archived'); }}>{h.archived ? <><ArchiveRestore /> Unarchive</> : <><Archive /> Archive</>}</button>
                 <button role="menuitem" className="danger" onClick={async () => { if (confirm(`Delete “${h.title}” and all its history?`)) { await deleteHabit(h.id); toast('Habit deleted'); go({ name: 'habits' }, true); } }}><Trash2 /> Delete</button>

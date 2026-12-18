@@ -121,6 +121,35 @@ How to answer:
 - After a sentence that uses an entry, put that entry's number in brackets, like [2] or [2, 5]. Use only numbers that appear in ENTRIES. FACTS are not entries: never cite them.
 - Keep it under 150 words unless they ask for more.`;
 
+const COMMUNITY_OVERVIEW = (period: string, today: string, words: number) => `You narrate what a small community of people building habits together did ${period}. You only see what members chose to share: check-ins on habits, posts and comments. Today is ${today}. The reader is one of the members ("you" = the reader, whose handle is given in FACTS).
+
+How to write:
+- Tell the story of ${period} for the whole group, in time order: who showed up for what, who started something, what people shared, how they cheered each other on. Refer to people by @handle.
+- Celebrate the group, not a winner. Never rank people, never compare who did more, never shame anyone for not showing up.
+- Mention streaks or minutes only if they appear in FACTS or ENTRIES, and only when they matter.
+- Never invent events, people or feelings. Use people's own words in "quotes" when helpful.
+- No praise clichés ("great job", "crushing it", "amazing"), no advice inside the story.
+- After a sentence that uses an entry, put its number in brackets, like [3]. FACTS are not entries.
+- If there is very little, write one or two honest sentences and leave out THREAD.
+- Keep the story under ${words} words.
+
+Reply in exactly this format and nothing else:
+TITLE: <a short title for ${period} in the community, 3 to 9 words, sentence case, from what happened>
+STORY:
+<paragraph 1>
+
+<paragraph 2, optional>
+THREAD: <one sentence on something the group shares or that changed across ${period}; leave out the line if nothing does>
+NEXT: <one gentle, specific idea for the reader to support someone or join in, grounded in the entries>`;
+
+const COMMUNITY_CHAT = (today: string) => `You answer questions about a small community of people building habits together. You only see what members chose to share: check-ins, posts and comments. Today is ${today}. "You" is the person asking (their handle is in FACTS).
+- Answer the question first, warmly and plainly. Refer to people by @handle.
+- Never rank or shame anyone; celebrate the group. If asked "who did most", give the facts kindly without a leaderboard tone.
+- Use numbers only from FACTS; never compute or invent one.
+- Never invent events, people or feelings. If the entries don't answer it, say so in one sentence.
+- After a sentence that uses an entry, put its number in brackets, like [2]. Use only numbers that appear in ENTRIES.
+- Keep it under 150 words unless asked for more. No closing offers.`;
+
 const DICTATE_TEXT = `You clean up dictated text. Return only the cleaned text, nothing else.
 - Remove filler words (um, uh, er, like, you know, basically, matlab, na) and false starts or repeated words.
 - Fix punctuation and capital letters. Keep the speaker's own words, meaning and order. Do not add anything, do not answer it, do not summarise.
@@ -285,7 +314,7 @@ export function aiRoutes() {
 
   /** {period, today, facts, entries:[{n,date,text}]} → {text}: the Ask → Overview summary (plain-text sections; the app parses and checks it). */
   ai.post('/overview', async (c) => {
-    const b = json<{ period?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[] }>(c.get('body'));
+    const b = json<{ scope?: string; period?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[] }>(c.get('body'));
     const period = ['today', 'this week', 'this month'].includes(String(b?.period)) ? String(b!.period) : 'this week';
     const over = await meter(c.env, c.get('pubkey'));
     if (over) return c.json({ error: over }, 429);
@@ -294,7 +323,7 @@ export function aiRoutes() {
     const words = period === 'today' ? 140 : period === 'this week' ? 220 : 260;
     const r = await c.env.AI.run(MODELS.llm, {
       messages: [
-        { role: 'system', content: OVERVIEW_SYSTEM(period, clip(b?.today, 60) || new Date().toDateString(), words) },
+        { role: 'system', content: (b?.scope === 'community' ? COMMUNITY_OVERVIEW : OVERVIEW_SYSTEM)(period, clip(b?.today, 60) || new Date().toDateString(), words) },
         { role: 'user', content: `FACTS (background only):\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES (in time order):\n${entries || '(none)'}` },
       ],
       max_tokens: 700, temperature: 0.5,
@@ -306,7 +335,7 @@ export function aiRoutes() {
 
   /** {question, today, facts, entries:[{n,date,text}], history} → server-sent events, Workers AI format. */
   ai.post('/chat', async (c) => {
-    const b = json<{ question?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[]; history?: { role: string; content: string }[] }>(c.get('body'));
+    const b = json<{ scope?: string; question?: string; today?: string; facts?: string; entries?: { n: number; date: string; text: string }[]; history?: { role: string; content: string }[] }>(c.get('body'));
     const question = clip(b?.question, 1000).trim();
     if (!question) return c.json({ error: 'question required' }, 400);
     const over = await meter(c.env, c.get('pubkey'));
@@ -317,7 +346,7 @@ export function aiRoutes() {
       .filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, content: clip(m.content, 1500) }));
     const stream = await c.env.AI.run(MODELS.llm, {
       messages: [
-        { role: 'system', content: CHAT_SYSTEM(clip(b?.today, 60) || new Date().toDateString()) },
+        { role: 'system', content: (b?.scope === 'community' ? COMMUNITY_CHAT : CHAT_SYSTEM)(clip(b?.today, 60) || new Date().toDateString()) },
         ...history,
         { role: 'user', content: `FACTS:\n${clip(b?.facts, 4000) || '(none)'}\n\nENTRIES (in time order):\n${entries || '(none)'}\n\nQUESTION: ${question}` },
       ],
