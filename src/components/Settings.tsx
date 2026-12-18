@@ -1,3 +1,4 @@
+import { PushDevice } from './HabitReminder';
 import { BackupGroup } from './BackupGroup';
 import { RecoveryGroup } from './Recovery';
 import { logOut, useAccount } from '../lib/account';
@@ -71,6 +72,9 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
         </Group>
         <RecordingGroup />
         <AiGroup />
+        <Group title="Notifications" foot="Task, HabitStack and morning review reminders. Set individual times in your tasks, habits and Ask. Your device must allow notifications.">
+          <PushDevice />
+        </Group>
         <Group title="Sync" foot="Journal entries and recordings are encrypted on your device before sync. AI and optional share previews have separate privacy settings.">
           <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? (syncError||'Sync failed') : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
