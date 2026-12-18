@@ -73,6 +73,12 @@ function keys(env: AccountEnv) {
   const secret = b64u(env.ACCOUNT_SECRET.replace(/=+$/, ''));
   return { id: (email: string) => bytesToHex(hmac(sha256, secret, utf8ToBytes(`seouk26/account-id|${email}`))), seal: hmac(sha256, secret, utf8ToBytes('seouk26/account-seal')) };
 }
+/** Metadata only: support must never read or return the recovery phrase. */
+export async function recoveryAvailable(env: AccountEnv, email: string) {
+  const row = await env.DB.prepare('SELECT CASE WHEN sealed IS NOT NULL AND length(sealed) > 0 AND passkeys IS NULL THEN 1 ELSE 0 END AS available FROM accounts WHERE id = ?1')
+    .bind(keys(env).id(email)).first<{ available: number }>();
+  return row?.available === 1;
+}
 const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const PHRASE = /^([a-z]+ ){11}[a-z]+$|^([a-z]+ ){23}[a-z]+$/;
 export const accountRoutes = new Hono<{ Bindings: AccountEnv }>();
