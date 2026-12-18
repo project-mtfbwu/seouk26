@@ -3,7 +3,7 @@
  * server holds) plus encrypted media; decrypted notes live in memory.
  */
 import { useSyncExternalStore } from 'react';
-import { createStore, del, get, set } from 'idb-keyval';
+import { createStore, del, get, set, keys as idbKeys } from 'idb-keyval';
 import { deriveKeys, type Keys } from '../crypto/keys';
 import { open, seal } from '../crypto/seal';
 import { decryptMedia, encryptMedia } from '../crypto/media';
@@ -331,13 +331,14 @@ export async function removeMedia(blobId: string) {
 // ---- sync ----------------------------------------------------------------------
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running: Promise<void> | null = null;
+let deleting = false;
 export function scheduleSync(delay = 800) {
   clearTimeout(timer);
   timer = setTimeout(() => void syncNow(), delay);
 }
 
 export function syncNow(): Promise<void> {
-  if (!state.keys) return Promise.resolve();
+  if (!state.keys || deleting) return Promise.resolve();
   if (running) return running.then(() => syncNow());
   running = doSync().finally(() => { running = null; });
   return running;
@@ -410,7 +411,22 @@ if (typeof window !== 'undefined') {
 export const getState = () => state;
 export const usage = () => api.usage(state.keys!);
 export async function eraseAccount() {
-  await api.deleteAccount(state.keys!);
-  await del(k('rows'), idb); await del(k('dirty'), idb); await del(k('pending'), idb); await del(k('seq'), idb); await del(k('vec'), idb);
-  lock();
+  if(deleting || !state.keys)return;
+  const own=state.keys, prefix=own.pubkeyHex.slice(0,16)+':';
+  deleting=true;clearTimeout(timer);
+  try{
+    if(running)await running;
+    if(state.keys?.pubkeyHex!==own.pubkeyHex)throw new Error('Journal changed; try again.');
+    await api.deleteAccount(own);
+    if(persistTimer){clearTimeout(persistTimer);persistTimer=undefined;}
+    lock();
+    const existing=await idbKeys(idb);
+    await Promise.all(existing.filter(key=>typeof key==='string' && (key.startsWith(prefix)||key===PHRASE_KEY)).map(key=>del(key,idb)));
+    for(const key of Object.keys(localStorage)){if(key.includes(own.pubkeyHex)||key.includes(own.pubkeyHex.slice(0,16)))localStorage.removeItem(key);}
+    localStorage.removeItem('sk:recent-searches');
+    await del('labels',createStore('seouk26-push','kv')).catch(()=>undefined);
+    const reg=await navigator.serviceWorker?.getRegistration();
+    await (await reg?.pushManager.getSubscription())?.unsubscribe().catch(()=>undefined);
+    location.href='/';
+  }finally{deleting=false;}
 }
