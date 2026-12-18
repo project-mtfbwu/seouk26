@@ -75,3 +75,20 @@ describe('access request regression', () => {
     expect(mail).toHaveLength(3);
   });
 });
+
+describe('automatic capacity', () => {
+  it('admits at most ten when 15 verified applicants arrive simultaneously', async () => {
+    const { sql, env, mail } = fixture();
+    const emails = Array.from({ length: 15 }, (_, i) => `concurrent-${i}@example.test`);
+    const results = await Promise.all(emails.map(email => onFirstLogin(env, email, 'https://example.test')));
+    expect(results.filter(x => x === 'member')).toHaveLength(10);
+    expect(results.filter(x => x === 'waiting')).toHaveLength(5);
+    expect(sql.prepare("SELECT COUNT(*) AS n FROM members WHERE via='auto'").get()).toEqual({ n: 10 });
+    expect(sql.prepare("SELECT COUNT(*) AS n FROM access_log WHERE action='auto-approved'").get()).toEqual({ n: 10 });
+    expect(mail.filter(m => m.subject.startsWith('Joined:'))).toHaveLength(10);
+    sql.prepare("UPDATE members SET status='removed' WHERE email=?").run(emails[0]);
+    expect(await onFirstLogin(env, emails[0], 'https://example.test')).toBe('waiting');
+    expect(await onFirstLogin(env, 'late@example.test', 'https://example.test')).toBe('waiting');
+    expect(sql.prepare("SELECT COUNT(*) AS n FROM members WHERE via='auto'").get()).toEqual({ n: 10 });
+  });
+});
