@@ -77,6 +77,14 @@ export async function resolveConflict(keep: 'account' | 'device') {
 
 /** Forget the journal on this device and end the sign-in on the server too. */
 export async function logOut() {
+  // Unsubscribe on sign-out: this device must not keep receiving the old journal's reminders.
+  const keys = getState().keys;
+  if (keys && 'serviceWorker' in navigator) {
+    try {
+      const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+      if (sub) { await sub.unsubscribe(); void import('./api').then(({api}) => api.pushUnsub(keys, sub.endpoint)).catch(() => undefined); }
+    } catch { /* device labels are still cleared on vault lock */ }
+  }
   lock();
   try { await fetch('/api/login/logout', { method: 'POST', headers: { 'x-seouk26': '1' }, credentials: 'same-origin' }); } catch { /* offline: the cookie is gone next time */ }
   location.href = '/';

@@ -47,8 +47,8 @@ describe('taskSchedule', () => {
   it('schedules a one-shot at the due time minus the notice', () => {
     const [x] = taskSchedule([list([{ id: 't', text: 'Dentist', done: false, due: '2026-12-12', time: '00:20', notify: 30 }])], (k) => 'r' + k.length, now);
     expect(x.minute).toBe(23 * 60 + 50); // the evening before
-    expect(x.every).toBe(366);
-    expect(x.start).toBe(Math.round(Date.UTC(2026, 11, 11) / 86400000));
+    expect(x.every).toBeUndefined();
+    expect(x.once).toBe(Math.round(Date.UTC(2026, 11, 11) / 86400000));
   });
   it('skips done, past, untimed and silent tasks', () => {
     const out = taskSchedule([list([

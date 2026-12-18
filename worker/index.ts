@@ -168,7 +168,7 @@ export const scheduled: ExportedHandlerScheduledHandler<Env> = async (_event, en
   // Expired share links: checked every 10 minutes.
   if (new Date(_event.scheduledTime).getUTCMinutes() % 10 === 0) ctx.waitUntil(sweepShares(env).then((n) => { if (n) console.log('expired shares removed', n); }));
   if (!env.VAPID_PRIVATE) return;
-  ctx.waitUntil(runReminders(env).then((r) => { if (r.sent) console.log('reminders sent', r); }));
+  ctx.waitUntil(runReminders(env).then((r) => { if (r.sent || r.failed) console.log('reminder push results', r); }));
 };
 export default {
   async fetch(req, env, ctx) {

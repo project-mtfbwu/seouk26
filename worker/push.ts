@@ -72,29 +72,41 @@ export async function vapidAuth(endpoint: string, env: Pick<PushEnv, 'VAPID_PUBL
 
 interface Sub { id: string; user_pubkey: string; endpoint: string; p256dh: string; auth: string }
 
-/** Sends one message; returns false when the subscription is gone (and should be deleted). */
-async function send(env: PushEnv, sub: Sub, payload: object): Promise<boolean> {
+/** Only recognized Web Push providers; never follow redirects to arbitrary hosts. */
+export function validPushEndpoint(endpoint: string) {
+  try {
+    const u = new URL(endpoint);
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
+      (['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com', 'push.services.mozilla.com'].includes(u.hostname)
+        || u.hostname.endsWith('.push.apple.com') || u.hostname.endsWith('.notify.windows.com'));
+  } catch { return false; }
+}
+/** Provider acceptance is not proof of display on the device. */
+async function send(env: PushEnv, sub: Sub, payload: object): Promise<'accepted' | 'gone' | 'failed'> {
+  if (!validPushEndpoint(sub.endpoint)) return 'gone';
   const body = await encryptPush(te.encode(JSON.stringify(payload)), unb64u(sub.p256dh), unb64u(sub.auth));
   const res = await fetch(sub.endpoint, {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: { Authorization: await vapidAuth(sub.endpoint, env), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '1800', Urgency: 'high' },
     body,
   });
-  if (res.status === 404 || res.status === 410) return false;
+  if (res.status === 404 || res.status === 410) return 'gone';
   if (!res.ok) console.warn('push failed', res.status);
-  return true;
+  return res.ok ? 'accepted' : 'failed';
 }
 
-async function sendToUser(env: PushEnv, pubkey: string, payload: object) {
-  const { results } = await env.DB.prepare('SELECT id, user_pubkey, endpoint, p256dh, auth FROM push_subs WHERE user_pubkey = ?1').bind(pubkey).all<Sub>();
-  let sent = 0;
-  for (const s of results) {
+async function sendToUser(env: PushEnv, pubkey: string, payload: object, endpoint?: string) {
+  const { results } = await env.DB.prepare('SELECT id, user_pubkey, endpoint, p256dh, auth FROM push_subs WHERE user_pubkey = ?1 AND (?2 IS NULL OR endpoint = ?2)').bind(pubkey, endpoint ?? null).all<Sub>();
+  let sent = 0, failed = 0;
+  for (const sub of results) {
     try {
-      if (await send(env, s, payload)) sent++;
-      else await env.DB.prepare('DELETE FROM push_subs WHERE id = ?1').bind(s.id).run();
-    } catch (e) { console.warn('push error', String(e)); }
+      const result = await send(env, sub, payload);
+      if (result === 'accepted') sent++;
+      else if (result === 'gone') await env.DB.prepare('DELETE FROM push_subs WHERE id = ?1 AND user_pubkey = ?2').bind(sub.id, pubkey).run();
+      else failed++;
+    } catch { failed++; console.warn('push transport error'); }
   }
-  return sent;
+  return { sent, failed };
 }
 
 // ---- time zones -----------------------------------------------------------------------------
@@ -111,20 +123,53 @@ const validTz = (tz: unknown): tz is string => { if (typeof tz !== 'string' || t
 
 /** Cron, every minute: find reminders due now in each time zone and push them. */
 export async function runReminders(env: PushEnv, now = new Date()) {
+  // Look back five minutes for an interrupted cron; a per-device receipt prevents repeats.
   const { results: zones } = await env.DB.prepare('SELECT DISTINCT tz FROM push_times').all<{ tz: string }>();
-  const due = new Map<string, string[]>();
+  const due = new Map<string, { sub: Sub; entries: { rid: string; day: number; minute: number }[] }>();
   for (const { tz } of zones) {
     if (!validTz(tz)) continue;
-    const { minute, weekday, epochDay } = localNow(tz, now);
-    const { results } = await env.DB.prepare(
-      `SELECT user_pubkey, rid FROM push_times
-       WHERE tz = ?1 AND minute = ?2 AND (days & ?3) != 0 AND (every <= 1 OR ((?4 - start_day) % every + every) % every = 0)`,
-    ).bind(tz, minute, 1 << weekday, epochDay).all<{ user_pubkey: string; rid: string }>();
-    for (const r of results) due.set(r.user_pubkey, [...(due.get(r.user_pubkey) ?? []), r.rid]);
+    for (let offset = 0; offset < 5; offset++) {
+      const { minute, weekday, epochDay } = localNow(tz, new Date(now.getTime() - offset * 60000));
+      const { results } = await env.DB.prepare(
+        `SELECT s.id, s.user_pubkey, s.endpoint, s.p256dh, s.auth, t.rid
+         FROM push_times t JOIN push_subs s ON s.user_pubkey=t.user_pubkey
+         LEFT JOIN deleted_vaults d ON d.pubkey=t.user_pubkey
+         WHERE d.pubkey IS NULL AND t.tz=?1 AND t.minute=?2 AND (t.days & ?3)!=0
+         AND ?4>=t.start_day AND (t.end_day IS NULL OR ?4<=t.end_day)
+         AND (CASE WHEN t.once_day IS NOT NULL THEN ?4=t.once_day
+                   WHEN t.every=366 THEN ?4=t.start_day
+                   ELSE t.every<=1 OR (?4-t.start_day)%t.every=0 END)`,
+      ).bind(tz, minute, 1 << weekday, epochDay).all<Sub & { rid: string }>();
+      for (const r of results) {
+        if (!due.has(r.id)) due.set(r.id, { sub: r, entries: [] });
+        due.get(r.id)!.entries.push({ rid: r.rid, day: epochDay, minute });
+      }
+    }
   }
-  let sent = 0;
-  for (const [user, rids] of due) sent += await sendToUser(env, user, { r: rids });
-  return { users: due.size, sent };
+  let sent = 0, failed = 0;
+  for (const { sub, entries } of due.values()) {
+    const claimed: typeof entries = [];
+    for (const e of entries) {
+      const claim = await env.DB.prepare(`INSERT OR IGNORE INTO push_receipts(sub_id,rid,local_day,minute,claimed_at)
+        SELECT id,?2,?3,?4,?5 FROM push_subs WHERE id=?1 AND user_pubkey=?6
+        AND NOT EXISTS(SELECT 1 FROM deleted_vaults WHERE pubkey=?6)
+        AND EXISTS(SELECT 1 FROM push_times WHERE user_pubkey=?6 AND rid=?2 AND minute=?4)`)
+        .bind(sub.id,e.rid,e.day,e.minute,now.getTime(),sub.user_pubkey).run();
+      if (claim.meta.changes === 1) claimed.push(e);
+    }
+    if (!claimed.length) continue;
+    let result: 'accepted' | 'gone' | 'failed' = 'failed';
+    try { result = await send(env, sub, { r: [...new Set(claimed.map(e=>e.rid))] }); } catch { console.warn('push transport error'); }
+    if (result === 'accepted') sent++;
+    else if (result === 'gone') await env.DB.prepare('DELETE FROM push_subs WHERE id=?1 AND user_pubkey=?2').bind(sub.id,sub.user_pubkey).run();
+    else {
+      failed++;
+      // A failed provider request can retry in the look-back window.
+      for (const e of claimed) await env.DB.prepare('DELETE FROM push_receipts WHERE sub_id=?1 AND rid=?2 AND local_day=?3 AND minute=?4').bind(sub.id,e.rid,e.day,e.minute).run();
+    }
+  }
+  if (now.getUTCMinutes() === 0) await env.DB.prepare('DELETE FROM push_receipts WHERE claimed_at<?1').bind(now.getTime()-3*86400000).run();
+  return { users: new Set([...due.values()].map(x=>x.sub.user_pubkey)).size, sent, failed };
 }
 
 // ---- routes (signed, mounted at /api/push) -------------------------------------------------
@@ -139,8 +184,8 @@ export function pushRoutes() {
 
   r.post('/sub', async (c) => {
     const b = parse<{ endpoint?: string; p256dh?: string; auth?: string }>(c.get('body'));
-    if (!b?.endpoint || !/^https:\/\//.test(b.endpoint) || b.endpoint.length > 1024 || !b.p256dh || !b.auth) return c.json({ error: 'bad subscription' }, 400);
-    if (unb64u(b.p256dh).length !== 65 || unb64u(b.auth).length !== 16) return c.json({ error: 'bad keys' }, 400);
+    if (!b?.endpoint || !validPushEndpoint(b.endpoint) || b.endpoint.length > 1024 || !b.p256dh || !b.auth) return c.json({ error: 'bad subscription' }, 400);
+    try { if (unb64u(b.p256dh).length !== 65 || unb64u(b.auth).length !== 16) throw Error(); } catch { return c.json({ error: 'bad keys' }, 400); }
     const id = await subId(b.endpoint);
     await c.env.DB.prepare(
       `INSERT INTO push_subs (id, user_pubkey, endpoint, p256dh, auth, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -159,23 +204,32 @@ export function pushRoutes() {
 
   /** Replace this vault's whole reminder schedule. */
   r.put('/times', async (c) => {
-    const b = parse<{ tz?: string; items?: { rid: string; minute: number; days: number; every?: number; start?: number }[] }>(c.get('body'));
+    const b = parse<{ tz?: string; items?: { rid: string; minute: number; days: number; every?: number; start?: number; end?: number; once?: number }[] }>(c.get('body'));
     if (!b || !validTz(b.tz) || !Array.isArray(b.items) || b.items.length > 200) return c.json({ error: 'bad schedule' }, 400);
-    const ok = b.items.every((i) => /^[A-Za-z0-9_-]{8,40}$/.test(i.rid) && Number.isInteger(i.minute) && i.minute >= 0 && i.minute < 1440
+    const ok = b.items.every((i) => i && /^[A-Za-z0-9_-]{8,40}$/.test(i.rid) && Number.isInteger(i.minute) && i.minute >= 0 && i.minute < 1440
       && Number.isInteger(i.days) && i.days > 0 && i.days < 128 && (i.every == null || (Number.isInteger(i.every) && i.every >= 1 && i.every <= 366))
-      && (i.start == null || Number.isInteger(i.start)));
-    if (!ok) return c.json({ error: 'bad schedule item' }, 400);
+      && (i.start == null || Number.isInteger(i.start)) && (i.end == null || Number.isInteger(i.end)) && (i.once == null || Number.isInteger(i.once)));
+    if (!ok || new Set(b.items.map(i=>i.rid)).size !== b.items.length) return c.json({ error: 'bad schedule item' }, 400);
     const pub = c.get('pubkey');
     await c.env.DB.batch([
       c.env.DB.prepare('DELETE FROM push_times WHERE user_pubkey = ?1').bind(pub),
-      ...b.items.map((i) => c.env.DB.prepare('INSERT INTO push_times (user_pubkey, rid, minute, days, every, start_day, tz) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
-        .bind(pub, i.rid, i.minute, i.days, i.every ?? 1, i.start ?? 0, b.tz)),
+      ...b.items.map((i) => c.env.DB.prepare('INSERT INTO push_times (user_pubkey, rid, minute, days, every, start_day, tz, once_day, end_day) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+        .bind(pub, i.rid, i.minute, i.days, i.every ?? 1, i.start ?? 0, b.tz, i.once ?? (i.every===366 ? i.start ?? 0 : null), i.end ?? null)),
     ]);
     return c.json({ ok: true, count: b.items.length });
   });
 
-  /** Send a test notification to every device of this vault. */
-  r.post('/test', async (c) => c.json({ sent: await sendToUser(c.env, c.get('pubkey'), { test: 1 }) }));
+  r.post('/status', async (c) => {
+    const b = parse<{ endpoint?: string }>(c.get('body'));
+    if (!b?.endpoint) return c.json({ error: 'endpoint required' }, 400);
+    const row = await c.env.DB.prepare('SELECT id FROM push_subs WHERE id=?1 AND user_pubkey=?2').bind(await subId(b.endpoint),c.get('pubkey')).first();
+    return c.json({ registered: !!row });
+  });
+  /** Test the requesting device; older clients without an endpoint still test their vault. */
+  r.post('/test', async (c) => {
+    const b = parse<{ endpoint?: string }>(c.get('body'));
+    return c.json(await sendToUser(c.env, c.get('pubkey'), { test: 1 }, b?.endpoint));
+  });
 
   return r;
 }

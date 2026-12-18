@@ -54,16 +54,17 @@ self.addEventListener('push', (e) => {
   e.waitUntil(labels().then((map) => {
     if (data.test) return self.registration.showNotification('seouk26', { body: 'Reminders work on this device.', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'test' });
     const ids = Array.isArray(data.r) ? data.r : [];
-    const known = ids.map((r) => map[r]).filter(Boolean);
-    if (!known.length) return self.registration.showNotification('seouk26', { body: 'You have a reminder', icon: '/icons/icon-192.png', data: { url: '/#/habits' }, tag: 'habit' });
-    return Promise.all(known.map((l, i) => self.registration.showNotification(l.title, { body: l.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: l.url || '/#/habits' }, tag: ids[i], renotify: true })));
+    return Promise.all((ids.length ? ids : ['reminder']).map((id) => {
+      const l = map[id] || { title: 'seouk26', body: 'You have a reminder', url: '/#/journal' };
+      return self.registration.showNotification(l.title, { body: l.body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: l.url || '/#/journal' }, tag: id, renotify: true });
+    }));
   }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/#/habits';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+  const url = (e.notification.data && e.notification.data.url) || '/#/journal';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+    for (const c of list) { if ('focus' in c) { try { const dest = await c.navigate(url); if (dest) return dest.focus(); } catch {} } }
     return self.clients.openWindow(url);
   }));
 });

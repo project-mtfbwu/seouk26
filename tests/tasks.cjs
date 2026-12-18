@@ -173,7 +173,7 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
   ok(mine && mine.minute === 9 * 60 + 30, 'the task reminder is scheduled at 9:30');
   const db = execSync(`npx wrangler d1 execute seouk26 --local --json --command "SELECT * FROM push_times"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const srow = JSON.parse(db)[0].results.find((r) => r.rid === mine?.rid);
-  ok(srow && srow.every === 366 && srow.minute === 570, 'server stores the reminder as an opaque id, a minute and a day');
+  ok(srow && Number.isInteger(srow.once_day) && srow.minute === 570, 'server stores the reminder as an opaque id, a minute and a day');
   ok(!/dentist/i.test(db), 'server schedule holds no task text');
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('ServiceWorker.enable');
@@ -201,7 +201,7 @@ const row = (p, text) => p.locator('.tk-row', { has: p.locator('.tk-title', { ha
     await cdp.send('ServiceWorker.deliverPushMessage', { origin: new globalThis.URL(URL).origin, registrationId: reg.registrationId, data: JSON.stringify({ r: [mrid] }) });
     await p.waitForTimeout(1500);
     const shown2 = await p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ t: n.title, b: n.body, u: n.data && n.data.url })));
-    ok(shown2.some((n) => /morning review is ready/.test(n.t) && /#\/ask$/.test(n.u)), `the morning notification only says the review is ready and opens Ask: ${JSON.stringify(shown2.filter((n) => /morning/.test(n.t)))}`);
+    ok(shown2.some((n) => /morning review/.test(n.t) && /#\/ask$/.test(n.u)), `the morning notification only says it is time for the review and opens Ask: ${JSON.stringify(shown2.filter((n) => /morning/.test(n.t)))}`);
   }
   await p.getByLabel('Remind me each morning').uncheck();
   await p.evaluate(() => { location.hash = '#/tasks'; });

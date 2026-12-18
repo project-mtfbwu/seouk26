@@ -131,8 +131,8 @@ describe('reminder schedule (what the server learns)', () => {
       habit({ id: 'f', time: '09:00', remind: { on: true, before: 0 }, paused: true }),
     ], rid);
     expect(items).toEqual([
-      { rid: rid('a'), minute: 440, days: 127 },
-      { rid: rid('b'), minute: 1435, days: 1 },
+      { rid: rid('a'), minute: 440, days: 127, start: Math.round(Date.UTC(2026, 11, 1) / 86400000) },
+      { rid: rid('b'), minute: 1435, days: 1, start: Math.round(Date.UTC(2026, 10, 30) / 86400000) },
       { rid: rid('c'), minute: 540, days: 127, every: 2, start: Math.round(Date.UTC(2026, 11, 1) / 86400000) },
     ]);
   });

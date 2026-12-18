@@ -4,7 +4,7 @@
  * device keeps (the service worker reads it when a push arrives).
  */
 import { useSyncExternalStore } from 'react';
-import { createStore, set } from 'idb-keyval';
+import { createStore, set, del } from 'idb-keyval';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { utf8ToBytes } from '@noble/hashes/utils.js';
@@ -25,7 +25,7 @@ export { scheduleFor, type PushItem } from './pushSchedule';
 import { scheduleFor } from './pushSchedule';
 
 // ---- device status ------------------------------------------------------------------------------
-export type PushStatus = 'unsupported' | 'install' | 'denied' | 'off' | 'on';
+export type PushStatus = 'unsupported' | 'install' | 'denied' | 'off' | 'on' | 'unknown';
 const listeners = new Set<() => void>();
 let status: PushStatus = 'off';
 const emit = (s: PushStatus) => { status = s; listeners.forEach((l) => l()); };
@@ -41,7 +41,13 @@ export async function refreshPushStatus() {
   if (Notification.permission === 'denied') { emit('denied'); return status; }
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
-  emit(sub && Notification.permission === 'granted' ? 'on' : 'off');
+  const keys = getState().keys;
+  if (!sub || !keys || Notification.permission !== 'granted') emit('off');
+  else {
+    const r = await api.pushStatus(keys, sub.endpoint).catch(() => null);
+    if (getState().keys !== keys) return status;
+    emit(r === null ? 'unknown' : r.registered ? 'on' : 'off');
+  }
   return status;
 }
 
@@ -50,8 +56,7 @@ const toB64u = (buf: ArrayBuffer | null) => (buf ? btoa(String.fromCharCode(...n
 
 /** Ask permission, subscribe this device, send the schedule. Must run from a tap (browsers require a user gesture). */
 export async function enablePush(): Promise<PushStatus> {
-  const s = await refreshPushStatus();
-  if (s === 'unsupported' || s === 'install') return s;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return refreshPushStatus();
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') { emit(perm === 'denied' ? 'denied' : 'off'); return status; }
   const keys = getState().keys!;
@@ -68,25 +73,37 @@ export async function enablePush(): Promise<PushStatus> {
 export async function disablePush() {
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
-  if (sub) { await api.pushUnsub(getState().keys!, sub.endpoint).catch(() => undefined); await sub.unsubscribe(); }
+  if (sub) { await api.pushUnsub(getState().keys!, sub.endpoint); await sub.unsubscribe(); }
+  await del('labels', labelsDb);
   emit('off');
 }
 
-export const testPush = () => api.pushTest(getState().keys!);
+export async function testPush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) throw new Error('Turn on notifications first');
+  return api.pushTest(getState().keys!, sub.endpoint);
+}
 
 // ---- schedule + labels ------------------------------------------------------------------------------
 const LAST = () => `sk:push-sent:${getState().keys!.pubkeyHex.slice(0, 16)}`;
-export async function syncSchedule(force = false) {
+let scheduleQueue = Promise.resolve();
+export function syncSchedule(force = false) {
+  const run = scheduleQueue.then(() => writeSchedule(force));
+  scheduleQueue = run.catch(() => undefined);
+  return run;
+}
+async function writeSchedule(force: boolean) {
   const st = getState();
-  if (!st.keys || !st.ready || st.loading) return;
+  if (!st.keys || !st.ready || st.loading || st.sync === 'syncing') return;
   const habits = st.habits.filter((h) => !h.trashed);
   const items = scheduleFor(habits, reminderId);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   // names for the notifications: kept on this device only
   const labels: Record<string, { title: string; body: string; url?: string }> = {};
-  for (const h of habits) if (h.remind?.on) {
+  for (const h of habits) if (h.remind?.on && items.some(i => i.rid === reminderId(h.id))) {
     const after = h.after?.habitId ? habits.find((x) => x.id === h.after!.habitId)?.title : h.after?.text;
-    labels[reminderId(h.id)] = { title: `${h.icon} ${h.title}`, body: [h.remind.before ? `In ${h.remind.before} min` : 'Now', minutesOf(h) ? `${minutesOf(h)} min` : '', after ? `after ${after}` : ''].filter(Boolean).join(' · ') };
+    labels[reminderId(h.id)] = { title: `${h.icon} ${h.title}`, url: `/#/habit/${h.id}`, body: [h.remind.before ? `In ${h.remind.before} min` : 'Now', minutesOf(h) ? `${minutesOf(h)} min` : '', after ? `after ${after}` : ''].filter(Boolean).join(' · ') };
   }
   // morning review: a daily notification at the chosen time; the review itself is made when the app opens
   const morning = getPrefs().morning;
@@ -94,7 +111,7 @@ export async function syncSchedule(force = false) {
     const [mh, mm] = morning.time.split(':').map(Number);
     const rid = reminderId('morning-review');
     items.push({ rid, minute: mh * 60 + mm, days: 127 });
-    labels[rid] = { title: '☀️ Your morning review is ready', body: 'Today and this week, in one place', url: '/#/ask' };
+    labels[rid] = { title: '☀️ Time for your morning review', body: 'Today and this week, in one place', url: '/#/ask' };
   }
   // task reminders: one-shot, keyed by list, task and due moment, so a changed time gets a fresh id
   const tasks = taskSchedule(st.notes.filter((n) => n.kind === 'task'), reminderId);
@@ -102,28 +119,33 @@ export async function syncSchedule(force = false) {
     title: x.t.text || 'Task', url: `/#/task/${x.list.id}/${x.t.id}`,
     body: [x.t.notify ? `Due ${fmtTime(x.t.time!)}` : 'Due now', x.list.title.trim() || 'My Tasks'].join(' · '),
   };
-  items.push(...tasks.map(({ rid, minute, days, every, start }) => ({ rid, minute, days, every, start })));
+  items.push(...tasks.map(({ rid, minute, days, once }) => ({ rid, minute, days, once })));
   items.sort((a, b) => a.rid.localeCompare(b.rid));
-  await set('labels', labels, labelsDb).catch(() => undefined);
+  if (getState().keys !== st.keys) return;
+  await set('labels', labels, labelsDb);
   const payload = JSON.stringify({ tz, items });
   const last = localStorage.getItem(LAST());
   if (!force && (last === payload || (!last && !items.length))) return;
-  try {
-    await api.pushTimes(st.keys, tz, items);
-    localStorage.setItem(LAST(), payload);
-  } catch { /* offline: retried on the next change or start-up */ }
+  if (getState().keys !== st.keys) return;
+  await api.pushTimes(st.keys, tz, items);
+  if (getState().keys === st.keys) localStorage.setItem(LAST(), payload);
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-let lastHabits: unknown, lastNotes: unknown, lastExtras: unknown;
+let lastHabits: unknown, lastNotes: unknown, lastExtras: unknown, lastSync: unknown;
 /** Keep the server schedule in step with habits and tasks, from any device. */
 export function startPushSync() {
+  const reconcile = () => { void refreshPushStatus().catch(() => undefined); void syncSchedule().catch(() => undefined); };
+  window.addEventListener('online', reconcile);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reconcile(); });
+  window.addEventListener('sk:vault', () => { void del('labels', labelsDb).catch(() => undefined); emit('off'); lastHabits = lastNotes = lastExtras = undefined; });
   void refreshPushStatus().catch(() => undefined);
   onStoreChange(() => {
-    const { habits, notes, extras } = getState();
-    if (habits === lastHabits && notes === lastNotes && extras === lastExtras) return;
-    lastHabits = habits; lastNotes = notes; lastExtras = extras;
+    const { habits, notes, extras, lastSyncedAt, ready, loading, sync } = getState();
+    if (!ready || loading || sync === 'syncing') return;
+    if (habits === lastHabits && notes === lastNotes && extras === lastExtras && lastSyncedAt === lastSync) return;
+    lastHabits = habits; lastNotes = notes; lastExtras = extras; lastSync = lastSyncedAt;
     clearTimeout(timer);
-    timer = setTimeout(() => void syncSchedule(), 1500);
+    timer = setTimeout(() => void syncSchedule().catch(() => undefined), 1500);
   });
 }

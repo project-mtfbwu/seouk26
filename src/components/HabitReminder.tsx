@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
-import { enablePush, refreshPushStatus, testPush, usePushStatus, type PushStatus } from '../lib/push';
+import { disablePush, enablePush, refreshPushStatus, testPush, usePushStatus, type PushStatus } from '../lib/push';
 import type { Habit } from '../lib/habits';
 import { toast } from '../lib/ui';
 
@@ -29,6 +29,7 @@ export function ReminderField({ h, onChange }: { h: Habit; onChange: (r: Habit['
 }
 
 const STATUS_TEXT: Record<PushStatus, string> = {
+  unknown: 'Cannot verify notifications right now. Check your connection and try again.',
   on: 'Notifications are on for this device.',
   off: 'Notifications are off on this device.',
   denied: 'Notifications are blocked for this site. Allow them in your browser or phone settings.',
@@ -43,6 +44,7 @@ export function PushDevice() {
   return (
     <div className={`push-device ${status}`}>
       <p className="small">{status === 'on' ? <Bell /> : <BellOff />} {STATUS_TEXT[status]}</p>
+      {status === 'unknown' && <button className="link-btn" onClick={() => void refreshPushStatus()}>Check again</button>}
       {status === 'off' && (
         <button className="pill-btn" disabled={busy} onClick={async () => {
           setBusy(true);
@@ -54,11 +56,12 @@ export function PushDevice() {
       {status === 'on' && (
         <button className="link-btn" disabled={busy} onClick={async () => {
           setBusy(true);
-          try { const r = await testPush(); toast(r.sent ? 'Test sent' : 'No device is subscribed'); }
+          try { const r = await testPush(); toast(r.sent ? 'Push service accepted the test. Check this device.' : 'Test not accepted. Try again or turn notifications off and on.'); }
           catch (e) { toast(`Test failed: ${(e as Error).message}`); }
           finally { setBusy(false); }
         }}>Send a test</button>
       )}
+      {status === 'on' && <button className="link-btn" disabled={busy} onClick={async () => { setBusy(true); try { await disablePush(); toast('Notifications off on this device'); } catch { toast('Could not turn off notifications. Try again online.'); } finally { setBusy(false); } }}>Turn off on this device</button>}
       <p className="muted small">The server learns only reminder times, never what the reminder says.</p>
     </div>
   );
