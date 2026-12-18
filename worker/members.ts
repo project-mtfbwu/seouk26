@@ -39,7 +39,7 @@ export async function log(env: MembersEnv, email: string, action: string, by: st
 export async function admit(env: MembersEnv, email: string, via: 'auto' | 'owner' | 'seed', by: string | null) {
   const now = Date.now();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) VALUES (?1, 'approved', ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET status = 'approved', via = excluded.via, by_email = excluded.by_email, at = excluded.at").bind(email, via, by, now),
+    env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) VALUES (?1, 'approved', ?2, ?3, ?4) ON CONFLICT(email) DO UPDATE SET status = 'approved', via = CASE WHEN members.via = 'auto' THEN 'auto' ELSE excluded.via END, by_email = excluded.by_email, at = excluded.at").bind(email, via, by, now),
     env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE email = ?1 AND status = 'pending'").bind(email, now),
     env.DB.prepare('INSERT INTO access_log (email, action, by_email, at) VALUES (?1, ?2, ?3, ?4)').bind(email, via === 'auto' ? 'auto-approved' : 'approved', by, now),
   ]);
@@ -64,15 +64,25 @@ export async function autoUsed(env: MembersEnv) {
  * Auto-approve while places are left; otherwise record one pending request and tell the owner.
  */
 export async function onFirstLogin(env: MembersEnv, email: string, origin: string, wait?: (p: Promise<unknown>) => void, req?: Request): Promise<'member' | 'waiting'> {
-  const removed = await env.DB.prepare("SELECT 1 AS r FROM members WHERE email = ?1 AND status = 'removed'").bind(email).first();
   const limit = autoLimit(env, req);
-  if (!removed && (await autoUsed(env)) < limit) {
-    await admit(env, email, 'auto', null);
+  const now = Date.now();
+  // The quota check and insertion are one statement. A D1 batch is transactional,
+  // so simultaneous logins cannot reserve the same remaining spot.
+  const [insert] = await env.DB.batch([
+    env.DB.prepare("INSERT INTO members (email, status, via, by_email, at) SELECT ?1, 'approved', 'auto', NULL, ?2 WHERE (SELECT COUNT(*) FROM members WHERE via = 'auto') < ?3 ON CONFLICT(email) DO NOTHING").bind(email, now, limit),
+    env.DB.prepare("INSERT INTO access_log (email, action, by_email, at) SELECT ?1, 'auto-approved', NULL, ?2 WHERE changes() = 1").bind(email, now),
+    env.DB.prepare("UPDATE access_requests SET status = 'approved', decided_at = ?2 WHERE email = ?1 AND status = 'pending' AND EXISTS (SELECT 1 FROM members WHERE email = ?1 AND status = 'approved')").bind(email, now),
+  ]);
+  forget(email);
+  if (insert.meta.changes === 1) {
     const used = await autoUsed(env);
     const p = notifyRequest(env, { email, name: '', note: `Approved automatically (${used} of ${limit} automatic places used).`, at: Date.now() }, origin, 'joined').catch(() => {});
     wait ? wait(p) : await p;
     return 'member';
   }
+  // Another request or an owner may already have approved this person.
+  const approved = await env.DB.prepare("SELECT 1 FROM members WHERE email = ?1 AND status = 'approved'").bind(email).first();
+  if (approved) return 'member';
   const open = await env.DB.prepare("SELECT 1 AS o FROM access_requests WHERE email = ?1 AND status = 'pending'").bind(email).first();
   if (!open) {
     const now = Date.now();

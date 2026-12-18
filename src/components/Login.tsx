@@ -15,17 +15,20 @@ const post = async (path: string, body: object) => {
 
 type TS = { render(el: HTMLElement, o: object): string; reset(id: string): void; getResponse(id: string): string | undefined };
 const turnstile = () => (window as unknown as { turnstile?: TS }).turnstile;
+const requestedEmail = () => { try { return sessionStorage.getItem('sk:requested-email'); } catch { return null; } };
 
 // Cloudflare Turnstile: a bot check that most people never see.
 function useHumanCheck() {
   const box = useRef<HTMLDivElement>(null);
   const id = useRef<string | undefined>(undefined);
   const [need, setNeed] = useState(false);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let gone = false;
     void fetch('/api/login/config').then((r) => r.json()).then((j: { sitekey?: string | null }) => {
-      if (gone || !j.sitekey) return;
-      setNeed(true);
+      if (gone) return;
+      if (!j.sitekey) { setReady(true); return; }
+      setNeed(true); setReady(true);
       const draw = () => { if (!gone && box.current && turnstile() && !id.current) id.current = turnstile()!.render(box.current, { sitekey: j.sitekey, action: 'login', appearance: 'interaction-only', theme: 'auto' }); };
       if (turnstile()) return draw();
       const sc = document.createElement('script');
@@ -40,18 +43,19 @@ function useHumanCheck() {
     return undefined;
   };
   const reset = () => { if (id.current) turnstile()?.reset(id.current); };
-  return { box, token, reset };
+  return { box, token, reset, ready };
 }
 
 export function Login() {
   const human = useHumanCheck();
-  const [email, setEmail] = useState(() => new URLSearchParams(location.search).get('email') ?? localStorage.getItem('sk:last-email') ?? '');
+  const [email, setEmail] = useState(() => requestedEmail() ?? new URLSearchParams(location.search).get('email') ?? localStorage.getItem('sk:last-email') ?? '');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [wait, setWait] = useState(0);
   const codeBox = useRef<HTMLInputElement>(null);
+  const autoStarted = useRef(false);
   useEffect(() => { document.title = 'Log in · seouk26'; }, []);
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
   useEffect(() => { if (step === 'code') codeBox.current?.focus(); }, [step]);
@@ -66,6 +70,16 @@ export function Login() {
     } catch (e) { setErr((e as Error).message); if ((e as { wait?: number }).wait) setWait((e as { wait: number }).wait); }
     setBusy(false);
   };
+  // Only start automatically after a successful request from this browser tab.
+  // Do not send codes merely because someone opened a crafted login URL.
+  useEffect(() => {
+    if (!human.ready || autoStarted.current || busy || step !== 'email') return;
+    const pending = requestedEmail();
+    if (!pending) return;
+    autoStarted.current = true;
+    try { sessionStorage.removeItem('sk:requested-email'); } catch { return; }
+    if (pending === email.trim().toLowerCase()) void send();
+  }, [human.ready, email, busy, step]);
   const verify = async (c = code) => {
     if (c.length !== 6 || busy) return;
     setBusy(true); setErr('');

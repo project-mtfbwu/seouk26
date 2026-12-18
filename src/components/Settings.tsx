@@ -68,7 +68,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
         </Group>
         <RecordingGroup />
         <AiGroup />
-        <Group title="Sync" foot="Everything is encrypted before it leaves your phone.">
+        <Group title="Sync" foot="Journal entries and recordings are encrypted on your device before sync. AI and optional share previews have separate privacy settings.">
           <Row icon={<Cloud />} tone="green" label="Status" detail={sync === 'syncing' ? 'Syncing…' : sync === 'offline' ? 'Offline · changes saved on device' : sync === 'error' ? 'Sync failed' : last ? `Up to date · ${new Date(last).toLocaleTimeString()}` : 'Up to date'} />
           <Row icon={<RefreshCw />} tone="blue" label="Sync now" onClick={() => void syncNow()} chevron />
           <Row icon={<Cloud />} tone="gray" label="Storage" detail={`${count} items${u ? ` · ${u.count} recordings · ${bytes(u.used)} of ${bytes(u.quota)}` : ''}`} />
@@ -78,7 +78,7 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
             <Row icon={<ShieldCheck />} tone="blue" label="People and access requests" onClick={() => go({ name: 'admin' })} chevron />
           </Group>
         )}
-        <Group title="Recovery phrase" foot="Your spare key. Write it down and keep it safe.">
+        <Group title="Recovery phrase" foot="Your spare key. Save it safely. Email sign-in can restore journals with a sealed server recovery copy.">
           <Row icon={<KeyRound />} tone="orange" label="Journal ID" detail={`${pub.slice(0, 10)}…${pub.slice(-6)}`} />
           {reveal
             ? <>
@@ -95,20 +95,20 @@ export function Settings({ theme, setTheme }: { theme: ThemePref; setTheme: (t: 
           <Row icon={<Trash2 />} tone="red" label={<span className="danger">Erase account</span>} detail="Deletes every encrypted row and recording from Cloudflare"
             onClick={() => { if (prompt('Type ERASE to delete everything on the server') === 'ERASE') void eraseAccount(); }} chevron />
         </Group>
-        <p className="ios-foot">seouk26 — a.journal.loop · end-to-end encrypted · XChaCha20-Poly1305</p>
+        <p className="ios-foot">seouk26 — a.journal.loop · encrypted on device · email-assisted recovery</p>
       </div>
     </section>
   );
 }
 
-const CONSENT = 'Turn on AI?\n\nWhen AI is on, this device sends the audio of your recordings and the text of your entries to Cloudflare Workers AI (through this app\'s own server) to transcribe, translate, read the mood and answer your questions.\n\nNothing is stored there: Cloudflare says Workers AI keeps no content and does not train on it. The results are encrypted on this device and synced like everything else.';
+const CONSENT = 'Turn on AI?\n\nWhen AI is on, this device sends the audio of your recordings and the text of your entries to Cloudflare Workers AI (through this app\'s own server) to transcribe, translate, read the mood and answer your questions.\n\nCloudflare says Workers AI does not retain your content or train on it. The results are encrypted on this device and synced like everything else.';
 
 function AiGroup() {
   const ai = useAi();
   return (
     <Group title="AI" foot={ai.enabled
-      ? 'Speech: Whisper. Translation, mood and answers: Llama 3.3. Search by meaning: BGE-M3, index kept on this device only. All run on Cloudflare Workers AI and keep nothing.'
-      : 'Off. Nothing leaves this device unencrypted. Turn on for transcripts, translation to English, mood, search by meaning and the Ask tab.'}>
+      ? 'Speech: Whisper. Translation, mood and answers: Llama 3.3. Search by meaning: BGE-M3, index kept on this device only. All run on Cloudflare Workers AI; see the Guide for the privacy boundaries.'
+      : 'Off. Your journal content is not sent to Workers AI. Turn on for transcripts, translation to English, mood, search by meaning and the Ask tab.'}>
       <Row icon={<Sparkles />} tone="purple" label="AI features" detail={ai.enabled ? 'On · audio and text go to Cloudflare Workers AI' : 'Off'}>
         <Switch on={ai.enabled} label="AI features" onChange={(v) => { if (!v || confirm(CONSENT)) setAi({ enabled: v }); }} />
       </Row>
