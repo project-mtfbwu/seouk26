@@ -77,7 +77,8 @@ export const api = {
   async pushTimes(keys: Keys, tz: string, items: object[]) {
     return (await signed(keys, 'PUT', '/api/push/times', utf8ToBytes(JSON.stringify({ tz, items })))).json() as Promise<{ ok: boolean; count: number }>;
   },
-  async pushTest(keys: Keys) { return (await signed(keys, 'POST', '/api/push/test', utf8ToBytes('{}'))).json() as Promise<{ sent: number }>; },
+  async pushStatus(keys: Keys, endpoint: string) { return (await signed(keys, 'POST', '/api/push/status', utf8ToBytes(JSON.stringify({ endpoint })))).json() as Promise<{ registered: boolean }>; },
+  async pushTest(keys: Keys, endpoint: string) { return (await signed(keys, 'POST', '/api/push/test', utf8ToBytes(JSON.stringify({ endpoint })))).json() as Promise<{ sent: number; failed: number }>; },
   async steps(keys: Keys, title: string, minutes: number, context: string) {
     const res = await signed(keys, 'POST', '/api/ai/steps', utf8ToBytes(JSON.stringify({ title, minutes, context })));
     return res.json() as Promise<{ steps: { title: string; min: number; type: 'check' | 'timer' | 'record' }[]; model: string }>;
