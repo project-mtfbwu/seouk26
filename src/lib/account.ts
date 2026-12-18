@@ -99,7 +99,7 @@ export async function openWithPhrase(input: string) {
 export interface AccessRequest { id: string; email: string; name: string; note: string; created_at: number }
 export interface Member { email: string; status: 'approved' | 'removed'; via: 'auto' | 'owner' | 'seed'; by_email: string | null; at: number }
 export interface LogLine { email: string; action: string; by_email: string | null; at: number }
-export interface RequestsState { totals?: { requested:number; pending:number; approved:number; signedIn:number; removed:number }; history?: (Omit<AccessRequest, "note"> & {status:string;decided_at:number|null})[]; requests: AccessRequest[]; members: Member[]; log: LogLine[]; auto: { used: number; limit: number }; canApprove: boolean }
+export interface RequestsState { mail?: {id:string;kind:string;email:string;recipient:string|null;status:string;attempts:number;updated_at:number;error_code:string|null;next_at:number}[]; totals?: { requested:number; pending:number; approved:number; signedIn:number; removed:number }; history?: (Omit<AccessRequest, "note"> & {status:string;decided_at:number|null})[]; requests: AccessRequest[]; members: Member[]; log: LogLine[]; auto: { used: number; limit: number }; canApprove: boolean }
 export async function memberAction(email: string, action: 'remove' | 'restore') {
   const r = await fetch(`/api/requests/member/${encodeURIComponent(email)}/${action}`, { method: 'POST', headers: { 'x-seouk26': '1' } });
   const j = (await r.json().catch(() => ({}))) as { error?: string };
